@@ -107,7 +107,6 @@ if _SDK:
     def make_binary_rubric_evaluator(name: str, rubric: str):
         """Factory: one OUTPUT-level binary evaluator per rubric, named for reporting."""
 
-        @custom_code_based_evaluator(name=name)
         def _rubric_eval(evaluator_input: "EvaluatorInput", context) -> "EvaluatorOutput":
             judge = context.get("judge")
             verdict = judge(session_spans=evaluator_input.session_spans, rubric=rubric)
@@ -117,7 +116,10 @@ if _SDK:
                 explanation=verdict["reasoning"],
             )
 
-        return _rubric_eval
+        # bedrock-agentcore 1.25.0's decorator takes no kwargs (no `name=`); carry the
+        # rubric name on the function itself before decorating.
+        _rubric_eval.__name__ = _rubric_eval.__qualname__ = name
+        return custom_code_based_evaluator()(_rubric_eval)
 
     BINARY_RUBRIC_EVALUATORS = {
         name: make_binary_rubric_evaluator(name, rubric)
