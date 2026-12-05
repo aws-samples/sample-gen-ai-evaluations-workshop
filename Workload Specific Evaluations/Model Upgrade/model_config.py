@@ -65,10 +65,11 @@ class ModelSpec:
         return f"{self.provider}/{self.model_id}"
 
 
-# NOTE on prices: the per-1M-token numbers below are PLACEHOLDERS used only for the
-# illustrative cost math. On-demand prices vary by region and change over time —
-# verify each against its live source before you trust a cost figure (the Bedrock
-# model card's Pricing section, or the provider's pricing page for 1P/Azure).
+# NOTE on prices: Bedrock models use on-demand prices per 1M tokens for the `us.` cross-region
+# inference profiles in us-east-1, from the AWS Price List API (service AmazonBedrockFoundationModels,
+# usage types *_input_tokens_standard / *_output_tokens_standard), checked 2026-11-23. Prices
+# vary by region and change over time: re-check before you trust a cost figure. The OpenAI
+# first-party and Azure examples are still placeholders.
 
 # --- The migration pair -----------------------------------------------------
 # The source, target and optimizer models below are the subject of this module (the
@@ -83,8 +84,8 @@ SOURCE_MODEL = ModelSpec(
     label="GPT-5.6 Luna (Amazon Bedrock)",
     model_id="us.openai.gpt-5.6-luna",
     provider="bedrock",
-    price_in_per_1m=0.20,   # PLACEHOLDER — verify against the Bedrock model card
-    price_out_per_1m=1.20,  # PLACEHOLDER
+    price_in_per_1m=0.22,
+    price_out_per_1m=1.32,
 )
 
 # TARGET: upgrade candidate (the newer version).
@@ -92,8 +93,8 @@ TARGET_MODEL = ModelSpec(
     label="GPT-6 Luna (Amazon Bedrock)",
     model_id="us.openai.gpt-6-luna",
     provider="bedrock",
-    price_in_per_1m=0.25,   # PLACEHOLDER — verify against the Bedrock model card
-    price_out_per_1m=1.50,  # PLACEHOLDER
+    price_in_per_1m=0.11,
+    price_out_per_1m=0.55,
 )
 
 # --- Example: migrate FROM (or TO) a non-Bedrock model ----------------------
@@ -119,20 +120,43 @@ EXAMPLE_SOURCE_AZURE_OPENAI = ModelSpec(
     price_out_per_1m=8.00,   # PLACEHOLDER
 )
 
-# Judge model for the AgentCore custom evaluators. Kept small/cheap and held FIXED
-# across source and target so the score is comparable — you are comparing the two
-# agent models, not two judges. It is the shared small model (CHATBOT_MODEL_ID in
-# Foundational Evaluations/model_config.py), the same one the Chatbot module uses as
-# its judge. The shared JUDGE_MODEL_ID (Claude Sonnet 5) is not used here: an AgentCore
-# LLM-as-a-judge evaluator built on it fails to create (see the README, "Pick the judge
-# model carefully"). AgentCore gets the model ID without its geo prefix
-# (`amazon.nova-micro-v1:0`), the form the live smoke test verified.
+# Judge model: scores every conversation (goal success + the binary rubrics). Held FIXED
+# across source and target so the score compares the two agent models, not two judges.
+# It is the workshop's shared judge (JUDGE_MODEL_ID in Foundational Evaluations/
+# model_config.py), the same one the other modules use. A live test with the small Nova
+# Micro judge marked correct conversations as failures (e.g. "dates invalid" for valid
+# YYYY-MM-DD dates), so the module uses the stronger shared judge.
 JUDGE_MODEL = ModelSpec(
-    label=f"{_shared.MODEL_NAMES.get(_shared.CHATBOT_MODEL_ID, _shared.CHATBOT_MODEL_ID)} (judge)",
+    label=f"{_shared.MODEL_NAMES.get(_shared.JUDGE_MODEL_ID, _shared.JUDGE_MODEL_ID)} (judge)",
+    model_id=_shared.JUDGE_MODEL_ID,
+    provider="bedrock",
+    price_in_per_1m=2.20,
+    price_out_per_1m=11.00,
+)
+
+# Judge for an AgentCore LLM-as-a-judge EVALUATOR (scripts/e2e_smoke_test.py only).
+# An AgentCore evaluator built on Claude Sonnet 5 fails to create (the model rejects the
+# default `temperature` parameter; see the README, "Pick the judge model carefully"), so
+# that path uses the shared small model, passed without its geo prefix
+# (`amazon.nova-micro-v1:0`), the form the live smoke test verified.
+AGENTCORE_EVALUATOR_JUDGE_MODEL = ModelSpec(
+    label=f"{_shared.MODEL_NAMES.get(_shared.CHATBOT_MODEL_ID, _shared.CHATBOT_MODEL_ID)} (AgentCore evaluator judge)",
     model_id=_without_geo_prefix(_shared.CHATBOT_MODEL_ID),
     provider="bedrock",
     price_in_per_1m=0.035,
     price_out_per_1m=0.14,
+)
+
+# Model that PLAYS THE USER in live multi-turn conversations, driven by each scenario's
+# `user_goal`. Held FIXED across source and target, like the judge. It is the shared
+# HAIKU_MODEL_ID (Claude Haiku 4.5): in a live test the smaller CHATBOT_MODEL_ID (Nova Micro)
+# failed the simulator's structured-output step and sent that error text as the user's reply.
+SIMULATOR_MODEL = ModelSpec(
+    label=f"{_shared.MODEL_NAMES.get(_shared.HAIKU_MODEL_ID, _shared.HAIKU_MODEL_ID)} (simulated user)",
+    model_id=_shared.HAIKU_MODEL_ID,
+    provider="bedrock",
+    price_in_per_1m=1.10,
+    price_out_per_1m=5.50,
 )
 
 # Model that PROPOSES candidate prompts during hill climbing (the "optimizer").
@@ -143,8 +167,8 @@ OPTIMIZER_MODEL = ModelSpec(
     label="GPT-6 Luna (prompt optimizer)",
     model_id="us.openai.gpt-6-luna",
     provider="bedrock",
-    price_in_per_1m=0.25,
-    price_out_per_1m=1.50,
+    price_in_per_1m=0.11,
+    price_out_per_1m=0.55,
 )
 
 
@@ -154,18 +178,31 @@ OPTIMIZER_MODEL = ModelSpec(
 @dataclass(frozen=True)
 class RunConfig:
     candidates_per_generation: int = 3      # K prompts proposed each round
-    sessions_per_candidate: int = 10        # concurrent AgentCore sessions per candidate
-    scenarios_per_session: int = 5          # gold scenarios each session runs
-    max_generations: int = 3                # hill-climbing rounds before the hard stop
-    # Stop when a generation's best accuracy improves by less than this over the
-    # previous generation's best (the "not significantly increasing" rule).
+    max_generations: int = 4                # hill-climbing rounds before the hard stop
+    # A round is "flat" when its best validation accuracy improves on the best so far by
+    # less than this. The climb stops after `patience` flat rounds in a row.
     min_accuracy_gain_to_continue: float = 0.02
+    # How many generations IN A ROW may fall short of that gain before the climb stops.
+    # 1 = stop at the first flat generation. Raise it to give the optimizer another try:
+    # with only 10 development scenarios, one flat round can be chance.
+    patience: int = 1
+    # How many judge reasons from the incumbent's DEVELOPMENT failures the optimizer sees
+    # each round (weakest criteria first). Fewer reasons focus each round on fewer failures,
+    # but the optimizer can still fix related failures it wasn't shown, so a round may gain
+    # more than one scenario.
+    max_feedback_reasons: int = 1
     # Use the committed full run instead of invoking anything live.
     use_committed_run: bool = True
+    # Live runs only. Which scenarios of each set to run (indexes into the set's file);
+    # None = all of them. A test run uses a small subset to check the wiring cheaply.
+    scenario_subset: tuple[int, ...] | None = None
+    max_turns: int = 6                      # simulated-user turns per conversation
+    max_concurrent_sessions: int = 20       # conversations in flight at once, across every prompt and set being scored
+    # Where a live run writes its results. Offline mode reads data/committed_run/ (the saved
+    # full run); live runs write to data/live_run/ (a test run to data/test_run/), so a live
+    # run never replaces the committed results. To publish a new run, copy it in by hand.
+    results_dir: str = "data/live_run"
 
-    @property
-    def sessions_per_generation(self) -> int:
-        return self.candidates_per_generation * self.sessions_per_candidate
 
 
 RUN = RunConfig()
@@ -174,13 +211,22 @@ RUN = RunConfig()
 # Example of a turned-up configuration (what you'd run on real data):
 PRODUCTION_RUN_EXAMPLE = RunConfig(
     candidates_per_generation=5,
-    sessions_per_candidate=10,
-    scenarios_per_session=10,
     max_generations=8,
     min_accuracy_gain_to_continue=0.01,
     use_committed_run=False,
 )
 
+
+# A small live run to check every step works before a full run: 5 scenarios per set
+# (indexes 0, 1, 2, 6, 7; in the development set: off-topic, memory, compound request,
+# full booking and grounding), 1 generation of 2 candidates. Writes to data/test_run/, not the committed run.
+TEST_RUN = RunConfig(
+    candidates_per_generation=2,
+    max_generations=1,
+    use_committed_run=False,
+    scenario_subset=(0, 1, 2, 6, 7),
+    results_dir="data/test_run",
+)
 
 # --- The single Gateway seam ------------------------------------------------
 import json as _json

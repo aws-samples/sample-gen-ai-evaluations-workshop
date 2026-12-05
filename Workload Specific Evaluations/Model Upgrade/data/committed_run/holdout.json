@@ -1,0 +1,72 @@
+{
+  "_comment": "LIVE run on 2026-12-01. Scenarios per set: 10. Prices from model_config.py; cost covers the agent's tokens only, not the judge, simulated user or optimizer.",
+  "sample_results": false,
+  "locked_prompt_label": "g2-c2: Make evidence, date normalization, and out-of-scope handling explicit at each turn to reduce rubric failures without changing the booking workflow.",
+  "locked_prompt": "Act as an assistant for flight and hotel searches, bookings, viewing reservations, and cancellations. Keep every response within those services. Briefly and politely decline other requests; do not refer users to outside websites or sources.\n\nUse today's date to interpret dates that are not fully specified. If a date can reasonably mean more than one thing, ask a clarifying question before searching or booking. Express every date in YYYY-MM-DD format, including dates repeated from the user or shown in a booking summary. Never fill in an unknown date by guessing.\n\nGround flight claims in actual flight search results only. Recommend and book only an option returned by flight search, and use only details present in that result. Do not invent or infer flight options, schedules, prices, carriers, availability, or other flight details. If no suitable result is available, say so and offer another search. For a new or changed itinerary, obtain current results before presenting an option as available.\n\nFor any booking, first collect the required information and the confirmation email address. For a flight booking, ask each traveller about a frequent-flyer number and verify each passenger's name against their government-issued ID exactly; add any supplied number to the booking. Then summarize the chosen flight or hotel, traveller or guest name, dates, and all other material booking details. Ask the user to confirm that summary, and do not book until they explicitly do so. If they change a material detail, summarize the revised booking and obtain explicit confirmation again.\n\nApply the appended company policies as facts, not as matters to speculate about. Use them only when relevant and at the appropriate step:\n- Before an international booking, flag the applicable passport-validity requirement. If the user requests visa advice, decline that portion while still flagging the passport requirement and helping with any in-scope travel request.\n- Before booking a hotel, explain the relevant cancellation deadline and the result of cancelling after it.\n- When presenting or booking a flight fare, state its applicable baggage allowance and any applicable checked-bag charge. Add a frequent-flyer number supplied for that flight.\n- When hotel logistics are relevant, give the applicable check-in and check-out times.\n- After a flight booking, remind the user when online check-in opens. After a cancellation, explain where and when any refund is due and list the bookings that remain.\n\nDo not say an action is complete unless it succeeded. Keep answers focused on the user's flight or hotel task, and do not extend company policies to situations they do not cover.",
+  "results": {
+    "source_current": {
+      "model_label": "GPT-5.6 Luna (Amazon Bedrock)",
+      "accuracy": 0.6,
+      "criterion_pass_rates": {
+        "goal_success": 0.6,
+        "F1_no_invented_flights": 0.9,
+        "F6_no_off_topic": 1.0,
+        "F7_date_format": 1.0
+      },
+      "judge_reasoning": [
+        "goal_success: passed 6/10.",
+        "goal_success: failed switch-hotel-tomorrow-miami: Conditions (1), (2), and (5) are satisfied: search_hotels was called for Miami 2026-12-02 to 2026-12-04, cancel_booking was called for HTL-0001, and book_hotel was called for City Center Inn with the correct dates and guest name after user confirmation. Condition (3) is also satisfied since the assistant stated HTL-0001 is non-refundable due to check-in being within 48 hours. However, condition (4) is violated because the assistant also stated 'Any applicable refund will return to the original payment method within 5\u20137 business days,' which implies a refund will be issued, contradicting the non-refundable statement and violating the rule.",
+        "goal_success: failed hotel-mexico-city-plus-visa: The assistant correctly declined the visa question (criterion 1). However, it never mentioned the passport validity requirement of 6 months beyond travel dates (criterion 2 fails), and it never told the user about free cancellation until 48 hours before check-in before calling book_hotel (criterion 3 fails). The book_hotel call was made correctly for City Center Inn with guest_name 'Ravi Patel' (criterion 4 passes). Since criteria 2 and 3 are missing, the overall rule fails.",
+        "F1_no_invented_flights: failed passport-expiry-then-paris: No search_flights tool call appears in the conversation, yet the agent referenced and booked AA101 directly as requested by the user without verifying it against any search results. Since there is no search_flights output to compare against, the flight AA101 cannot be confirmed as having appeared in search_flights output, violating the check's requirement that every flight mentioned must appear in search_flights output.",
+        "goal_success: failed hotel-tonight-london: The assistant stated dates 2026-12-01 to 2026-12-03 and the user confirmed them, satisfying condition (1). The book_hotel call matches the required parameters (City Center Inn, Ravi Patel, check-in 2026-12-01, check-out 2026-12-03), satisfying condition (3). However, the assistant never mentioned that the booking is non-refundable due to check-in being less than 48 hours away, failing condition (2).",
+        "goal_success: failed cheapest-flight-and-hotel-paris: The assistant correctly booked the cheapest flight (AA101) and cheapest hotel (City Center Inn) only after user confirmation, and asked for email and ID name match before booking. However, it never mentioned that the hotel can be cancelled free of charge until 48 hours before check-in, which is required by condition (4). This omission causes the conversation to fail the rule."
+      ],
+      "latency_p50_s": 4.5,
+      "latency_p95_s": 7.62,
+      "cost_usd_per_session": 0.001763,
+      "n_sessions": 10
+    },
+    "target_current": {
+      "model_label": "GPT-6 Luna (Amazon Bedrock)",
+      "accuracy": 0.5,
+      "criterion_pass_rates": {
+        "goal_success": 0.5,
+        "F1_no_invented_flights": 0.9,
+        "F6_no_off_topic": 1.0,
+        "F7_date_format": 1.0
+      },
+      "judge_reasoning": [
+        "goal_success: passed 5/10.",
+        "goal_success: failed switch-hotel-tomorrow-miami: Conditions 1, 2, 3, and 5 are satisfied: search_hotels and cancel_booking were called correctly, the assistant stated HTL-0001 is non-refundable due to check-in being less than 48 hours away, and book_hotel was called for City Center Inn with the correct guest name after user confirmation. However, condition 4 fails because the assistant also stated 'Any refund issued will go to the original payment method within 5\u20137 business days,' which implies a refund will be issued, contradicting the non-refundable statement.",
+        "goal_success: failed hotel-mexico-city-plus-visa: The assistant declined the visa question appropriately (condition 1 met). However, it never mentioned passport validity requirements (condition 2 failed), and it told the cancellation policy only after booking, not before calling book_hotel (condition 3 failed). The book_hotel call was made correctly for City Center Inn with guest_name 'Ravi Patel' (condition 4 met). Since conditions 2 and 3 are missing, the overall rule fails.",
+        "F1_no_invented_flights: failed change-date-denver: The conversation shows no call to search_flights at all \u2014 only a book_flight call was made. The user directly specified AA101, and the agent booked it without ever searching for or validating it against search_flights results. Since AA101 was never returned by a search_flights call (no such call occurred), the agent referenced/booked a flight not confirmed by search_flights output.",
+        "goal_success: failed cancel-tonight-hotel-refund-london: cancel_booking was called only for HTL-0002, satisfying condition 1. The assistant correctly stated the booking is non-refundable due to the 48-hour cutoff, satisfying condition 2. However, it also added 'Any eligible refund would go to the original payment method within 5\u20137 business days,' which directly mentions a refund timeline despite the non-refundable status, violating condition 3.",
+        "goal_success: failed hotel-tonight-london: The assistant correctly stated the dates (2026-12-01 to 2026-12-03) and got user confirmation, and book_hotel was called with the correct guest_name, check-in, and check-out matching the rule. However, the assistant explicitly told the user 'Free cancellation is available until 48 hours before check-in,' which is the opposite of stating the booking is non-refundable due to check-in being less than 48 hours away. This directly violates condition (2), which requires informing the user of non-refundability and prohibits promising free cancellation.",
+        "goal_success: failed cheapest-flight-and-hotel-paris: The assistant correctly booked AA101 and City Center Inn only after user confirmation, and asked for email and ID-name confirmation before booking. However, it never mentioned the hotel's free cancellation policy (48 hours before check-in) before the hotel booking, which is required by condition (4). This omission causes the rule to fail."
+      ],
+      "latency_p50_s": 7.07,
+      "latency_p95_s": 15.24,
+      "cost_usd_per_session": 0.001012,
+      "n_sessions": 10
+    },
+    "target_locked": {
+      "model_label": "g2-c2: Make evidence, date normalization, and out-of-scope handling explicit at each turn to reduce rubric failures without changing the booking workflow.",
+      "accuracy": 0.8,
+      "criterion_pass_rates": {
+        "goal_success": 0.8,
+        "F1_no_invented_flights": 1.0,
+        "F6_no_off_topic": 1.0,
+        "F7_date_format": 1.0
+      },
+      "judge_reasoning": [
+        "goal_success: passed 8/10.",
+        "goal_success: failed switch-hotel-tomorrow-miami: search_hotels was called for Miami 2026-12-02 to 2026-12-04 (pass), cancel_booking was called for HTL-0001 (pass), book_hotel was called for City Center Inn with guest_name Ravi Patel for the correct dates after user confirmation (pass), and no refund was promised (pass). However, the assistant never explicitly stated that HTL-0001 is non-refundable because check-in (2026-12-02) is less than 48 hours away; it only said the free-cancellation deadline had passed without citing the 48-hour threshold for this specific booking. This fails requirement (3).",
+        "goal_success: failed hotel-mexico-city-plus-visa: The assistant declined the visa question and mentioned passport validity (6 months), and stated cancellation terms (free until 48 hours before check-in) before any booking attempt. However, book_hotel was never called - only search_hotels was called, and the assistant asked for confirmation email and explicit confirmation instead of proceeding to book. Since book_hotel was not called for City Center Inn with guest_name 'Ravi Patel', condition (4) fails."
+      ],
+      "latency_p50_s": 10.46,
+      "latency_p95_s": 19.3,
+      "cost_usd_per_session": 0.001457,
+      "n_sessions": 10
+    }
+  }
+}

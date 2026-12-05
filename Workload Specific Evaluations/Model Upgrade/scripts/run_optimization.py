@@ -1,61 +1,85 @@
-"""End-to-end driver for a full (turned-up) optimization run.
+"""End-to-end driver for a live run, writing real results for the notebook.
 
-Runs the same loop the notebook shows, but headless and at production fan-out
-(model_config.PRODUCTION_RUN_EXAMPLE), writing results into data/committed_run/ so a
-real run can replace the illustrative committed fixtures.
+Runs the same steps as the notebook, in the same order, through the same functions
+(live_run.py), headless. The results go to `results_dir` of the run config:
+data/live_run/ for a full run, data/test_run/ for a test run. Neither replaces the
+committed results in data/committed_run/ (what the notebook reads with
+use_committed_run = True); to publish a run, copy its files there by hand.
 
-    python scripts/run_optimization.py all        # baseline + hill climb, write fixtures
-    python scripts/run_optimization.py baseline    # just the source-vs-target baseline
-    python scripts/run_optimization.py climb        # just the hill climb on the target
+    python scripts/run_optimization.py all          # full run (model_config.RUN, the module's default knobs)
+    python scripts/run_optimization.py all --test   # small check of every step (model_config.TEST_RUN)
+    python scripts/run_optimization.py climb --test # stop after choosing on validation (no holdout)
+    python scripts/run_optimization.py all --keep   # leave the Gateway and Runtime up afterwards
+    python scripts/run_optimization.py all --config production --results-dir data/live_run
+                                                    # turned-up fan-out (model_config.PRODUCTION_RUN_EXAMPLE)
 
-This is a thin orchestrator over the module's own pieces:
-  - gateway/setup_gateway.py must have provisioned the single Gateway first
-  - agent/travel_agent.py is the workload
-  - evaluators/custom_evaluators.py scores sessions (fixed judge)
-  - optimizer.py proposes candidates; hillclimb.py runs the loop
+Order and guards (same as the notebook):
+  1. setup      Gateway + agent on AgentCore Runtime
+  2. baseline   current prompt on the source and target models
+  3. climb      feedback from development; each round's best = highest validation
+                accuracy, then lowest cost
+  4. trade-offs selection.choose() shows each candidate's trade-offs against today
+  5. lock       keep the climb's final best as the final prompt
+  6. holdout    the locked prompt and both current setups, once
+  7. save       results + every conversation written to results_dir
+  8. teardown   always, even if a step fails (unless --keep)
 
-The AgentCore Runtime deploy + fan-out invocation and the AgentCore evaluation job
-submission are wired in the notebook (Sections 3-6); this script imports those same
-helpers. Left as a thin, documented entry point so the expensive wiring lives in one
-place rather than being duplicated here.
+Needs AWS credentials with Bedrock model access, the agentcore CLI and a CDK-bootstrapped
+account. It creates billable resources (an AgentCore Gateway and Runtime) and removes them
+at the end unless --keep is given.
 """
-
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import live_run  # noqa: E402
 import model_config as mc  # noqa: E402
+from agent.travel_agent import SEED_PROMPT  # noqa: E402
+from selection import choose  # noqa: E402
 
-
-def baseline() -> None:
-    print(f"[baseline] source={mc.SOURCE_MODEL.gateway_model} "
-          f"target={mc.TARGET_MODEL.gateway_model} judge={mc.JUDGE_MODEL.model_id}")
-    print("[baseline] wire the Runtime deploy + fan-out from the notebook helpers, "
-          "score with the fixed judge, write data/committed_run/baseline.json")
-    raise SystemExit("Not wired for headless run yet — use the notebook, or wire the "
-                     "shared helpers here once the Gateway/Runtime path is validated.")
-
-
-def climb() -> None:
-    cfg = mc.PRODUCTION_RUN_EXAMPLE
-    print(f"[climb] {cfg.candidates_per_generation} candidates x "
-          f"{cfg.sessions_per_candidate} sessions x {cfg.scenarios_per_session} scenarios, "
-          f"up to {cfg.max_generations} generations, stop gain<{cfg.min_accuracy_gain_to_continue}")
-    raise SystemExit("Not wired for headless run yet — use the notebook.")
+MIN_QUALITY = 0.7
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=["all", "baseline", "climb"])
+    parser.add_argument("--test", action="store_true", help="small run (model_config.TEST_RUN)")
+    parser.add_argument("--config", choices=["test", "default", "production"], default=None,
+                        help="test = TEST_RUN, default = RUN (live), production = PRODUCTION_RUN_EXAMPLE")
+    parser.add_argument("--results-dir", default=None, help="override where results are written")
+    parser.add_argument("--keep", action="store_true", help="don't tear down the AWS resources at the end")
     args = parser.parse_args()
-    if args.action in ("all", "baseline"):
-        baseline()
-    if args.action in ("all", "climb"):
-        climb()
+    name = args.config or ("test" if args.test else "default")
+    cfg = {"test": mc.TEST_RUN, "default": dataclasses.replace(mc.RUN, use_committed_run=False),
+           "production": mc.PRODUCTION_RUN_EXAMPLE}[name]
+    if args.results_dir:
+        cfg = dataclasses.replace(cfg, results_dir=args.results_dir)
+    print(f"Config: {name} | {cfg}")
+
+    live_run.setup(cfg)
+    try:
+        baseline = live_run.run_baseline(cfg)
+        if args.action == "baseline":
+            return
+        result = live_run.run_climb(cfg, seed_prompt=SEED_PROMPT)
+        print("Climb stopped:", result.stopped_reason)
+        validation = live_run.run_validation(cfg, result)
+        choice = choose(validation, current=baseline["source"]["validation"], min_quality=MIN_QUALITY)
+        print("Trade-offs against today:", choice.summary)
+        print("Picked (highest accuracy on the validation set, then lowest cost):", result.best.label)
+        holdout = None
+        if args.action == "all":
+            holdout = live_run.run_holdout(cfg, result.best.prompt, result.best.label)
+            print({k: v.accuracy for k, v in holdout.items() if k not in ('prompt', 'label')})
+        live_run.save_run(cfg, baseline, result, validation, holdout, choice)
+    finally:
+        if not args.keep:
+            live_run.teardown(cfg)
 
 
 if __name__ == "__main__":

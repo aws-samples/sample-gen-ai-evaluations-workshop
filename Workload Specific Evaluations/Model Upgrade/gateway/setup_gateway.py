@@ -69,8 +69,12 @@ def _save_resolved(**kw) -> None:
 
 
 def inference_base_url(gateway_url: str) -> str:
-    # gatewayUrl is the MCP/base URL; inference is served under /inference/v1.
-    return gateway_url.rstrip("/") + "/inference/v1"
+    # CreateGateway returns the MCP URL (`https://<id>.gateway...amazonaws.com/mcp`).
+    # Inference is served from the gateway root, `/inference/v1`, not under `/mcp`.
+    base = gateway_url.rstrip("/")
+    if base.endswith("/mcp"):
+        base = base[: -len("/mcp")]
+    return base + "/inference/v1"
 
 
 # --- IAM role ---------------------------------------------------------------
