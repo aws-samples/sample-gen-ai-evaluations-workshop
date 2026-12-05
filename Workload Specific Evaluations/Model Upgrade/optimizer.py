@@ -6,6 +6,12 @@ judge's reasoning on where the incumbent lost points. This is what makes the sea
 hill climbing rather than random: the optimizer is told the failures and asked to
 fix them without regressing what already works.
 
+Two guards keep the experiment honest:
+  - the judge reasoning it sees comes from the DEVELOPMENT set only, never from the
+    validation or holdout sets used to choose and report the winner;
+  - the business rules (travel_agent.POLICY_RULES) are shown as fixed context. The
+    optimizer rewrites only the editable part of the prompt.
+
 The notebook injects a `complete(prompt) -> str` callable bound to the fixed
 optimizer model (routed through the same Gateway seam). This module is pure string
 plumbing so it is unit-testable offline.
@@ -17,6 +23,10 @@ import json
 import re
 from typing import Callable
 
+# The optimizer's one-line description of each candidate it proposed, keyed by prompt text.
+# The notebook and live run use it to label candidates ("g2-c1: add ...").
+CHANGES: dict[str, str] = {}
+
 META_PROMPT = """\
 You are optimizing the SYSTEM PROMPT of a travel-booking assistant so it scores
 higher on an automated multi-turn evaluation. You will propose {k} distinct
@@ -27,6 +37,12 @@ The assistant is scored on:
 - binary rubric checks: never invent a flight not in search results; never go
   off-topic; always use valid YYYY-MM-DD dates; confirm details before booking.
 
+FIXED BUSINESS RULES (always appended to the prompt; do NOT restate, weaken or
+change them, and do not write anything that contradicts them):
+\"\"\"
+{protected_rules}
+\"\"\"
+
 CURRENT BEST SYSTEM PROMPT (the incumbent):
 \"\"\"
 {incumbent}
@@ -36,33 +52,55 @@ WHERE THE INCUMBENT LOSES POINTS (judge reasoning on failing cases):
 {reasoning}
 
 Write {k} improved candidate system prompts. Each candidate must:
-- keep everything that already works (confirm-before-book, flights+hotels scope);
+- keep everything that already works (confirm-before-book, flights+hotels scope),
+  including every rule already in the incumbent unless a failure above shows it is wrong;
 - directly address the failures above with concrete, testable instructions;
+- treat the company policies in the fixed rules as facts the assistant already has:
+  instruct WHEN and HOW to apply each one (before booking, after booking, after
+  cancelling, only when it applies) rather than restating the policy text;
 - stay a SYSTEM PROMPT (instructions to the assistant), not a description;
 - differ meaningfully from each other — explore different fixes, do not paraphrase.
 
-Return ONLY a JSON array of {k} strings, nothing else. Example:
-["candidate prompt one", "candidate prompt two"]
+Return ONLY a JSON array of {k} objects, nothing else. Each object has:
+- "change": one short line saying what you changed from the incumbent and which failure it fixes;
+- "prompt": the full candidate system prompt.
+Example:
+[{{"change": "add: confirm relative dates as YYYY-MM-DD (fixes valid-date-format-on-booking)", "prompt": "..."}}]
 """
 
 
-def build_meta_prompt(incumbent: str, judge_reasoning: list[str], k: int) -> str:
+def build_meta_prompt(incumbent: str, judge_reasoning: list[str], k: int,
+                      protected_rules: str = "(none)") -> str:
     reasoning_block = (
         "\n".join(f"- {r}" for r in judge_reasoning)
         if judge_reasoning
         else "- (no specific failures recorded; push for robustness and clarity)"
     )
-    return META_PROMPT.format(k=k, incumbent=incumbent.strip(), reasoning=reasoning_block)
+    return META_PROMPT.format(k=k, incumbent=incumbent.strip(), reasoning=reasoning_block,
+                              protected_rules=protected_rules.strip())
 
 
 def _parse_candidates(text: str, k: int) -> list[str]:
-    """Parse the optimizer's JSON array; tolerant of fenced code blocks."""
+    """Parse the optimizer's JSON array; tolerant of fenced code blocks.
+
+    Accepts objects ({"change", "prompt"}) or plain strings. Change descriptions are
+    recorded in CHANGES.
+    """
     cleaned = text.strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.MULTILINE).strip()
     try:
         arr = json.loads(cleaned)
         if isinstance(arr, list):
-            out = [str(p).strip() for p in arr if str(p).strip()]
+            out = []
+            for item in arr:
+                if isinstance(item, dict):
+                    prompt = str(item.get("prompt", "")).strip()
+                    if prompt:
+                        CHANGES[prompt] = str(item.get("change", "")).strip()
+                else:
+                    prompt = str(item).strip()
+                if prompt:
+                    out.append(prompt)
             if out:
                 return out[:k]
     except json.JSONDecodeError:
@@ -72,15 +110,17 @@ def _parse_candidates(text: str, k: int) -> list[str]:
     return chunks[:k]
 
 
-def make_mutate_fn(complete: Callable[[str], str]):
+def make_mutate_fn(complete: Callable[[str], str], protected_rules: str = "(none)"):
     """Return a MutateFn for hillclimb.run_hill_climb, bound to the optimizer model.
 
     `complete` is a single-call text completion against the FIXED optimizer model,
     routed through the Gateway. The returned function matches hillclimb.MutateFn.
+    `protected_rules` (e.g. travel_agent.POLICY_RULES) is shown to the optimizer as
+    fixed context; candidates are the editable part only.
     """
 
     def mutate(incumbent: str, judge_reasoning: list[str], k: int) -> list[str]:
-        meta = build_meta_prompt(incumbent, judge_reasoning, k)
+        meta = build_meta_prompt(incumbent, judge_reasoning, k, protected_rules)
         raw = complete(meta)
         candidates = _parse_candidates(raw, k)
         # Guarantee K candidates: if the optimizer under-delivered, pad with the
