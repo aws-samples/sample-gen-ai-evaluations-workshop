@@ -157,6 +157,30 @@ def test_adapter_passes_the_pair_through_a_recorded_judge(pairs, score_module):
     assert [judge(p) for p in pairs] == [p["label"] for p in pairs]
 
 
+def test_report_shows_the_live_judge_details(pairs):
+    judge = _named(perfect, "live")
+    runs = vj.run_judge(pairs, judge, 1)
+    extra = {"model": "m1", "votes": 3, "region": "us-east-1", "calls": 90,
+             "split_vote_rate": 0.25, "temperature_sent": None}
+    text = vj.report(vj.build_result(pairs, judge, runs, extra))
+    assert "Model: m1" in text and "votes per pair: 3" in text
+    assert "Model calls: 90" in text and "split-vote rate: 0.25" in text
+    assert "temperature sent: no" in text
+
+
+def test_report_shows_the_temperature_when_it_was_sent(pairs):
+    judge = _named(perfect, "live")
+    runs = vj.run_judge(pairs, judge, 1)
+    extra = {"model": "m1", "votes": 3, "region": "r", "calls": 3, "split_vote_rate": 0.0, "temperature_sent": 0.0}
+    assert "temperature sent: 0.0" in vj.report(vj.build_result(pairs, judge, runs, extra))
+
+
+def test_report_has_no_live_lines_for_the_baseline(pairs):
+    judge = _named(perfect, "baseline-overlap")
+    text = vj.report(vj.build_result(pairs, judge, vj.run_judge(pairs, judge, 1)))
+    assert "Model calls" not in text and "split-vote" not in text
+
+
 def _named(fn, name):
     fn.info = {"name": name}
     return fn

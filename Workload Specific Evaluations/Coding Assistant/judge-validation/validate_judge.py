@@ -193,9 +193,21 @@ def _f(x):
     return "n/a" if x is None else f"{x:.2f}"
 
 
+def judge_lines(j) -> list[str]:
+    """Extra report lines for a live run: the model, the call count, and how steady its votes were."""
+    if j.get("name") != "live":
+        return []
+    sent = j.get("temperature_sent")
+    temperature = "no (the model rejected it, or made no call)" if sent is None else str(sent)
+    return [f"Model: {j.get('model')}   votes per pair: {j.get('votes')}   region: {j.get('region')}",
+            f"Model calls: {j.get('calls')}   split-vote rate: {_f(j.get('split_vote_rate'))}   "
+            f"temperature sent: {temperature}", ""]
+
+
 def report(result) -> str:
     s, j = result["summary"], result["judge"]
     out = [f"Judge: {j.get('name')}   runs: {result['runs']}   pairs: {result['n_pairs']}", ""]
+    out += judge_lines(j)
     out += ["Per run, core pairs (borderline pairs left out):", "",
             "| run | accuracy | precision | recall | F1 |", "|---|---|---|---|---|"]
     for i, run in enumerate(s["per_run"], 1):

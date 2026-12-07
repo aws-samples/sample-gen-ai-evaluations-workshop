@@ -43,14 +43,17 @@ python3 judge-validation/validate_judge.py compare live-haiku.json live-other.js
 
 ## Read the result
 
+For a live run, the report prints the model, the number of model calls, the split-vote rate, and whether
+`temperature` was sent, under the first line. The JSON file from `--out` has the same fields.
+
 | What you see | What it means |
 |---|---|
 | Low **precision** | The judge credits findings that do not match. The grader over-credits agents. |
 | Low **recall** | The judge withholds credit for findings that do match. The grader under-credits agents. |
 | High **flip rate** | The same question gets different answers. Scores move between runs without any change in the agent. |
 | **Wrong on every run** | A stable error. More votes will not fix it. Look at the pair. |
-| `split_vote_rate` (live only) | Share of judge decisions where the 3 votes disagreed. The majority hides these. |
-| `temperature_sent` (live only) | `null` means the model rejected `temperature`, so its default was used. |
+| `split-vote rate` (live only) | Share of judge decisions where the 3 votes disagreed. The majority hides these. |
+| `temperature sent: no` (live only) | The model rejected `temperature`, or made no call, so its default was used. |
 
 Borderline pairs are left out of the headline numbers ("core"). The full result file has every answer.
 
