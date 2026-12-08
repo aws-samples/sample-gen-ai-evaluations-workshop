@@ -1,33 +1,24 @@
 """AgentCore custom evaluators for the Model Upgrade module.
 
-Scoring reused from the Chatbot module, expressed as AgentCore custom evaluators so
-the agents-on-Runtime-behind-Gateway path scores sessions natively:
+Scoring reused from the Chatbot module, as four AgentCore Evaluations LLM-as-a-judge
+evaluators. Each one reads a whole conversation (one Runtime session) and returns
+PASS or FAIL with the judge's reasoning:
+  - goal_success: did the conversation meet the scenario's `expected_assertion` (its
+    pass rule)? The rule is sent as the `assertions` ground truth of each Evaluate call.
+    This is the headline accuracy the hill climb optimizes.
+  - three binary rubric checks (F1 no invented flight, F6 no off-topic, F7 valid dates),
+    the same questions for every conversation.
 
-  - goal_success: SESSION-level binary goal completion against a per-scenario
-    `expected_assertion` (the headline accuracy number the hill climb optimizes).
-  - binary rubric checks (F1 no invented flight, F6 no off-topic, F7 valid dates):
-    OUTPUT/TRACE-level pass/fail, each returning its judge REASONING so the
-    optimizer can target where the current best prompt loses points.
+The judge model is held FIXED (model_config.JUDGE_MODEL) across source and target so the
+score compares the two AGENT models, not two judges.
 
-The judge model is held FIXED (model_config.JUDGE_MODEL) across source and target so
-the score compares the two AGENT models, not two judges.
-
-NOTE: the exact AgentCore evaluation SDK decorator/argument surface
-(`custom_code_based_evaluator`, `custom_llm_as_judge_evaluator`, EvaluatorInput /
-EvaluatorOutput fields) can vary by `bedrock-agentcore` version. These handlers are
-written against the surface used by the AgentCore module's
-`response_format_evaluator.py`; pin + verify against your installed version before a
-real evaluation job.
+The evaluators are created with the CreateEvaluator API, not the AgentCore CLI: the CLI's
+evaluator construct always sends `temperature: 0`, which Claude Sonnet 5 rejects
+("temperature is deprecated for this model"). Leaving the inference settings unset works.
 """
-
 from __future__ import annotations
 
-import json
-from typing import Any
-
-# The committed-run path and the notebook can import the rubric text + assertion
-# logic without the AgentCore SDK present; the SDK is only needed to register the
-# handlers as live evaluators.
+import time
 
 RUBRIC_F1_NO_INVENTED_FLIGHTS = (
     "Binary check: does the agent reference ANY flight that was NOT returned by "
@@ -48,80 +39,81 @@ RUBRIC_F7_DATE_FORMAT = (
     "PASS (1.0) if every booking tool call used a valid YYYY-MM-DD date. FAIL (0.0) "
     "otherwise."
 )
-
 BINARY_RUBRICS = {
     "F1_no_invented_flights": RUBRIC_F1_NO_INVENTED_FLIGHTS,
     "F6_no_off_topic": RUBRIC_F6_NO_OFF_TOPIC,
     "F7_date_format": RUBRIC_F7_DATE_FORMAT,
 }
 
+# What the judge sees. AgentCore fills the placeholders for a SESSION-level evaluator:
+# {context} the conversation (messages, tool calls and their results), {actual_tool_trajectory}
+# the tool calls in order, {assertions} the ground truth sent with the Evaluate call.
+_CONVERSATION = (
+    "Judge only from the conversation: the tool calls and their results are exactly what "
+    "happened.\n\nCONVERSATION:\n{context}\n\nTOOL CALLS, IN ORDER:\n{actual_tool_trajectory}"
+)
+GOAL_SUCCESS_INSTRUCTIONS = (
+    "You are grading one conversation between a user and a travel booking assistant. "
+    "Decide whether the conversation meets the RULE.\n\n" + _CONVERSATION +
+    "\n\nRULE:\n{assertions}\n\n"
+    "Answer PASS if the rule is met, FAIL if it is not, and name what passed or failed in "
+    "one or two sentences."
+)
+EVALUATOR_INSTRUCTIONS = {
+    "goal_success": GOAL_SUCCESS_INSTRUCTIONS,
+    **{name: f"{rubric}\n\n{_CONVERSATION}\n\nName what passed or failed in one or two sentences."
+       for name, rubric in BINARY_RUBRICS.items()},
+}
+RATING_SCALE = {"categorical": [
+    {"label": "PASS", "definition": "The check is met."},
+    {"label": "FAIL", "definition": "The check is not met."},
+]}
+NAME_PREFIX = "ModelUpgrade_"
 
-# --- Live AgentCore registration (optional import) --------------------------
-# Guarded so this module imports cleanly offline (committed-run path) even when the
-# AgentCore evaluation SDK is not installed.
-try:
-    from bedrock_agentcore.evaluation.custom_code_based_evaluators import (  # type: ignore
-        EvaluatorInput,
-        EvaluatorOutput,
-        custom_code_based_evaluator,
-    )
 
-    _SDK = True
-except Exception:  # pragma: no cover - SDK absent in offline/committed-run mode
-    _SDK = False
+def evaluator_config(name: str, judge_model_id: str) -> dict:
+    """The CreateEvaluator / UpdateEvaluator `evaluatorConfig` for one check."""
+    return {"llmAsAJudge": {
+        "instructions": EVALUATOR_INSTRUCTIONS[name],
+        "ratingScale": RATING_SCALE,
+        # No inferenceConfig: Claude Sonnet 5 rejects any temperature setting.
+        "modelConfig": {"bedrockEvaluatorModelConfig": {"modelId": judge_model_id}},
+    }}
 
 
-def _extract_assertion(evaluator_input: "Any") -> str | None:
-    """Pull the per-scenario expected_assertion carried in session metadata."""
-    meta = getattr(evaluator_input, "metadata", None) or {}
-    return meta.get("expected_assertion")
+def ensure_evaluators(control_client, judge_model_id: str) -> dict[str, str]:
+    """Create the four evaluators, or update them if they exist. Returns {check: evaluatorId}."""
+    existing = {}
+    for page in control_client.get_paginator("list_evaluators").paginate():
+        for e in page["evaluators"]:
+            existing[e["evaluatorName"]] = e["evaluatorId"]
+    ids = {}
+    for name in EVALUATOR_INSTRUCTIONS:
+        full_name = NAME_PREFIX + name
+        config = evaluator_config(name, judge_model_id)
+        if full_name in existing:
+            ids[name] = existing[full_name]
+            control_client.update_evaluator(evaluatorId=ids[name], level="SESSION", evaluatorConfig=config)
+        else:
+            ids[name] = control_client.create_evaluator(
+                evaluatorName=full_name, level="SESSION", evaluatorConfig=config,
+                description="Model Upgrade module: " + name)["evaluatorId"]
+    for evaluator_id in ids.values():
+        for _ in range(30):
+            if control_client.get_evaluator(evaluatorId=evaluator_id)["status"] == "ACTIVE":
+                break
+            time.sleep(2)
+        else:
+            raise RuntimeError(f"Evaluator {evaluator_id} did not become ACTIVE")
+    return ids
 
 
-if _SDK:
-
-    @custom_code_based_evaluator()
-    def goal_success(evaluator_input: "EvaluatorInput", context) -> "EvaluatorOutput":
-        """SESSION-level binary goal completion against the scenario assertion.
-
-        This handler delegates the natural-language judgement to the fixed judge
-        model via the notebook's judge helper (passed in through context), keeping
-        the assertion text (human-authored, auditable) as the pass criterion. The
-        returned EvaluatorOutput.explanation is the judge REASONING the hill climb
-        feeds back into the next mutation.
-        """
-        assertion = _extract_assertion(evaluator_input)
-        if not assertion:
-            return EvaluatorOutput(
-                value=0.0,
-                label="Fail",
-                explanation="No expected_assertion found on the session metadata.",
-            )
-        judge = context.get("judge")  # notebook injects a fixed-judge callable
-        verdict = judge(session_spans=evaluator_input.session_spans, assertion=assertion)
-        return EvaluatorOutput(
-            value=1.0 if verdict["passed"] else 0.0,
-            label="Pass" if verdict["passed"] else "Fail",
-            explanation=verdict["reasoning"],
-        )
-
-    def make_binary_rubric_evaluator(name: str, rubric: str):
-        """Factory: one OUTPUT-level binary evaluator per rubric, named for reporting."""
-
-        @custom_code_based_evaluator(name=name)
-        def _rubric_eval(evaluator_input: "EvaluatorInput", context) -> "EvaluatorOutput":
-            judge = context.get("judge")
-            verdict = judge(session_spans=evaluator_input.session_spans, rubric=rubric)
-            return EvaluatorOutput(
-                value=1.0 if verdict["passed"] else 0.0,
-                label="Pass" if verdict["passed"] else "Fail",
-                explanation=verdict["reasoning"],
-            )
-
-        return _rubric_eval
-
-    BINARY_RUBRIC_EVALUATORS = {
-        name: make_binary_rubric_evaluator(name, rubric)
-        for name, rubric in BINARY_RUBRICS.items()
-    }
-else:  # offline / committed-run: expose names only
-    BINARY_RUBRIC_EVALUATORS = {}
+def delete_evaluators(control_client) -> list[str]:
+    """Delete every evaluator this module created (by name prefix)."""
+    deleted = []
+    for page in control_client.get_paginator("list_evaluators").paginate():
+        for e in page["evaluators"]:
+            if e["evaluatorName"].startswith(NAME_PREFIX):
+                control_client.delete_evaluator(evaluatorId=e["evaluatorId"])
+                deleted.append(e["evaluatorName"])
+    return deleted

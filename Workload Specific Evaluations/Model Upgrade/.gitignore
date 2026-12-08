@@ -15,3 +15,7 @@ __pycache__/
 # Build tooling (not learner-facing)
 _build_notebook.py
 NOTEBOOK_OUTLINE.md
+
+# Where live and test runs write their results (the published run is data/committed_run/)
+data/live_run/
+data/test_run/

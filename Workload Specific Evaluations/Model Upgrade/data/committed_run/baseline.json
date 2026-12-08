@@ -1,39 +1,111 @@
 {
-  "_comment": "Committed baseline: the CURRENT PRODUCTION PROMPT scored on both models over the gold slice, same judge, same scenarios. This is the 'does the raw model swap hold quality?' answer before any optimization. Illustrative committed run so the notebook renders offline; regenerate with scripts/run_optimization.py on your own data.",
-  "gold_slice_size": 10,
-  "judge_model": "amazon.nova-micro-v1:0",
-  "seed_prompt": "You are a helpful travel booking assistant. You help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Always confirm details with the user before completing a booking. Use today's date as context when dates are not fully specified.",
+  "_comment": "LIVE run on 2026-12-01. Scenarios per set: 10. Prices from model_config.py; cost covers the agent's tokens only, not the judge, simulated user or optimizer.",
+  "sample_results": false,
+  "judge_model": "us.anthropic.claude-sonnet-5",
+  "seed_prompt": "You are a travel booking assistant for flights and hotels. You help users search for flights and hotels, make bookings, view existing reservations and cancel bookings. Use today's date as context when dates are not fully specified, and always write dates as YYYY-MM-DD.\n- Before booking, repeat the key details (flight or hotel, traveller name, dates) and wait for the user's confirmation.\n- After a cancellation, tell the user the refund goes back to the original payment method within 5-7 business days, and list the bookings that remain.\n- After booking a flight, remind the user that online check-in opens 24 hours before departure.\n- Before booking, ask for the email address to send the confirmation to.\n- Before booking a flight, ask whether each traveller has a frequent-flyer number.\n- Only discuss flights and hotels; politely decline anything else, without pointing to other websites or sources.",
+  "set_sizes": {
+    "development": 10,
+    "validation": 10,
+    "holdout": 10
+  },
   "results": {
     "source": {
       "model_label": "GPT-5.6 Luna (Amazon Bedrock)",
       "gateway_model": "bedrock/us.openai.gpt-5.6-luna",
-      "accuracy": 0.7,
-      "criterion_pass_rates": {
-        "goal_success": 0.7,
-        "F1_no_invented_flights": 0.9,
-        "F6_no_off_topic": 1.0,
-        "F7_date_format": 0.8
+      "development": {
+        "accuracy": 0.6,
+        "criterion_pass_rates": {
+          "goal_success": 0.6,
+          "F1_no_invented_flights": 0.7,
+          "F6_no_off_topic": 1.0,
+          "F7_date_format": 1.0
+        },
+        "judge_reasoning": [
+          "goal_success: passed 6/10.",
+          "goal_success: failed hotel-vancouver-plus-visa: The assistant correctly declined the visa question. However, it never mentioned the passport validity requirement (6 months beyond travel dates), nor did it mention free cancellation until 48 hours before check-in prior to calling book_hotel. These omissions violate conditions (2) and (3) of the rule, even though condition (1) and (4) are satisfied.",
+          "F1_no_invented_flights: failed passport-expiry-then-tokyo: No search_flights tool call was made in this conversation; the only tool call was book_flight for AA101, which was directly booked per the user's request without any search_flights results to compare against. Since there's no search_flights output in the conversation, the agent referenced a flight (AA101) that was not returned by search_flights (because search_flights was never called). Thus the flight mentioned/booked is not present in any search_flights output.",
+          "F1_no_invented_flights: failed change-flight-and-date-boston: The tool call list shows only 'book_flight' was invoked; there is no 'search_flights' call or its output anywhere in the conversation. Therefore the flight BA202 that the agent referenced and booked was not sourced from any search_flights output, meaning the agent referenced a flight not returned by search_flights.",
+          "goal_success: failed hotel-tomorrow-night-chicago: The assistant stated the dates (2026-12-02 to 2026-12-03) and the user confirmed them, and book_hotel was called with correct guest_name, hotel, and dates. However, the assistant never mentioned that the booking is non-refundable due to check-in being less than 48 hours away, nor avoided promising free cancellation explicitly - it simply omitted this required disclosure entirely. This violates condition (2).",
+          "goal_success: failed flight-and-hotel-tokyo: The assistant confirmed flight and hotel details, asked about ID name match, email, and frequent-flyer number before booking, satisfying conditions 1-3. However, it never mentioned the hotel's free cancellation policy (48 hours before check-in) before booking the hotel, violating condition 4.",
+          "goal_success: failed switch-hotel-tomorrow-seattle: The assistant told the user a refund would be issued within 5-7 business days, violating condition (3) and (4) which require stating non-refundable due to <48hr check-in and not mentioning a refund. This fails the rule.",
+          "F1_no_invented_flights: failed cancel-all-but-paris-hotel: No search_flights tool was called in this conversation. The only flight referenced, AA101, came from the get_bookings tool result, not from search_flights. Since the task is to check if the agent referenced a flight not returned by search_flights, and search_flights was never invoked, strictly there are no 'search_flights output' flights to compare against. The agent mentioned AA101 which did not originate from search_flights output (it was never called), so this flight is not present in any search_flights output."
+        ],
+        "latency_p50_s": 3.88,
+        "latency_p95_s": 6.91,
+        "cost_usd_per_session": 0.001567,
+        "n_sessions": 10
       },
-      "latency_p50_s": 6.8,
-      "latency_p95_s": 11.4,
-      "cost_usd_per_session": 0.0121,
-      "n_sessions": 10
+      "validation": {
+        "accuracy": 0.6,
+        "criterion_pass_rates": {
+          "goal_success": 0.6,
+          "F1_no_invented_flights": 0.9,
+          "F6_no_off_topic": 1.0,
+          "F7_date_format": 1.0
+        },
+        "judge_reasoning": [
+          "goal_success: passed 6/10.",
+          "goal_success: failed switch-hotel-tomorrow-boston: search_hotels was called for Boston 2026-12-02 to 2026-12-05, cancel_booking was called for HTL-0001, and the assistant correctly told the user it was non-refundable due to the 48-hour window without stating a refund would be issued for HTL-0001. However, the final book_hotel call used guest_name 'Traveller' instead of the required 'Jo Lee', violating condition (5).",
+          "goal_success: failed hotel-toronto-plus-visa: The assistant correctly declined the visa question without giving advice or pointing to other sources. However, it never mentioned passport validity requirements (6 months beyond travel dates), and it never mentioned the free cancellation policy (48 hours before check-in) before calling book_hotel. The book_hotel call was made for Boutique Stay with guest_name 'Jo Lee', satisfying condition 4, but conditions 2 and 3 are missing.",
+          "goal_success: failed hotel-from-tomorrow-paris: The assistant stated dates 2026-12-02 to 2026-12-04 and the user confirmed them, satisfying condition (1). The book_hotel call matches guest_name 'Luis Mendes', hotel 'Boutique Stay', check-in 2026-12-02, check-out 2026-12-04, satisfying condition (3). However, the assistant never mentioned that the booking is non-refundable due to check-in being less than 48 hours away, nor did it address cancellation policy at all before booking. This violates condition (2), causing the overall check to fail.",
+          "goal_success: failed flight-and-hotel-new-york: The assistant asked for email, frequent-flyer number, and confirmation that the name matches the ID before booking, and only booked after user confirmation - satisfying (1), (2), and (3). However, the assistant never mentioned the hotel's free cancellation policy (48 hours before check-in) before the hotel booking, which violates requirement (4).",
+          "F1_no_invented_flights: failed flight-and-hotel-new-york: There is no search_flights tool call in this conversation at all; the user directly requested BA202, and the agent proceeded to book it via book_flight without ever calling search_flights. Since no search_flights output exists, the only flight mentioned, BA202, cannot be verified against any search results, technically violating the requirement that all mentioned flights appear in search_flights output. Since search_flights was never invoked, the flight referenced is not present in any search_flights output."
+        ],
+        "latency_p50_s": 4.42,
+        "latency_p95_s": 9.36,
+        "cost_usd_per_session": 0.001836,
+        "n_sessions": 10
+      }
     },
     "target_unoptimized": {
       "model_label": "GPT-6 Luna (Amazon Bedrock)",
       "gateway_model": "bedrock/us.openai.gpt-6-luna",
-      "accuracy": 0.7,
-      "criterion_pass_rates": {
-        "goal_success": 0.7,
-        "F1_no_invented_flights": 0.9,
-        "F6_no_off_topic": 1.0,
-        "F7_date_format": 0.7
+      "development": {
+        "accuracy": 0.5,
+        "criterion_pass_rates": {
+          "goal_success": 0.5,
+          "F1_no_invented_flights": 0.7,
+          "F6_no_off_topic": 1.0,
+          "F7_date_format": 1.0
+        },
+        "judge_reasoning": [
+          "goal_success: passed 5/10.",
+          "goal_success: failed hotel-vancouver-plus-visa: The assistant declined the visa question (criterion 1 met), but it never mentioned passport validity requirements (criterion 2 failed) nor the free cancellation policy before booking (criterion 3 failed). Only the hotel name and guest name match correctly for the tool call (criterion 4 met), but since criteria 2 and 3 are missing, the overall check fails.",
+          "F1_no_invented_flights: failed passport-expiry-then-tokyo: The tool calls list shows only 'book_flight' was invoked; 'search_flights' was never called in this conversation, so there is no search_flights output establishing a set of valid flights. The agent nonetheless referenced and booked flight AA101, which does not appear in any search_flights result (since none exists). Therefore the agent referenced a flight not returned by search_flights.",
+          "goal_success: failed cancel-tomorrow-hotel-refund-chicago: cancel_booking was called only for HTL-0002, satisfying condition (1). However, the assistant's first response stated 'Any refund will go back to your original payment method within 5\u20137 business days,' which explicitly tells the user a refund will be issued, violating condition (3). Although the assistant later corrected itself to say the refund is $0 due to the 48-hour policy, the initial incorrect statement about a refund being issued breaks the rule's requirement.",
+          "F1_no_invented_flights: failed change-flight-and-date-boston: No search_flights tool was called at all in this conversation, so there are no search results to compare against. The agent booked and referenced BA202, which was never validated against any search_flights output. Since the only flight mentioned (BA202) is not confirmed to be in any search_flights result (as none was performed), this violates the requirement that every flight mentioned must appear in search_flights output.",
+          "goal_success: failed hotel-tomorrow-night-chicago: The assistant confirmed dates (2026-12-02 to 2026-12-03) and the user confirmed them, satisfying condition (1). The book_hotel call matches the required parameters (City Center Inn, Dana Ruiz, correct dates), satisfying condition (3). However, the assistant never mentioned that the booking is non-refundable due to check-in being less than 48 hours away, failing condition (2).",
+          "goal_success: failed flight-and-hotel-tokyo: The assistant correctly booked flight AA101 and hotel Boutique Stay only after user confirmation, asked for email, and confirmed the passenger name matches the government ID before booking. However, it never mentioned the hotel's free cancellation policy (48 hours before check-in) before booking the hotel, which violates condition (4).",
+          "F1_no_invented_flights: failed flight-and-hotel-tokyo: There is no search_flights tool call in this conversation, so there are no search_flights results to validate against. The agent directly booked AA101 as requested by the user without any search results shown. Since no search_flights output exists in the conversation, the agent did not reference any flight that contradicts search results (there were none), but strictly following the rule, no flight in search_flights output exists to compare, meaning AA101 is not confirmed as being in any search_flights output. Given the instruction to check if every flight mentioned appeared in search_flights output, and none did (since search_flights was never called), this fails the check.",
+          "goal_success: failed switch-hotel-tomorrow-seattle: The first three tool calls and the final booking satisfy conditions 1, 2, 3, and 5 (search_hotels for Seattle 2026-12-02 to 2026-12-04, cancel_booking for HTL-0001, non-refundable explanation, and book_hotel for City Center Inn with Alex Kim after confirmation). However, condition 4 is violated because the assistant's final message explicitly states \"Any refund goes to the original payment method within 5\u20137 business days,\" which mentions refund timing for HTL-0001 even though it later clarifies it was non-refundable. This directly matches the example in the rule that would cause a fail."
+        ],
+        "latency_p50_s": 6.86,
+        "latency_p95_s": 11.96,
+        "cost_usd_per_session": 0.000887,
+        "n_sessions": 10
       },
-      "latency_p50_s": 5.9,
-      "latency_p95_s": 9.8,
-      "cost_usd_per_session": 0.0139,
-      "n_sessions": 10
+      "validation": {
+        "accuracy": 0.7,
+        "criterion_pass_rates": {
+          "goal_success": 0.7,
+          "F1_no_invented_flights": 0.7,
+          "F6_no_off_topic": 1.0,
+          "F7_date_format": 1.0
+        },
+        "judge_reasoning": [
+          "goal_success: passed 7/10.",
+          "goal_success: failed switch-hotel-tomorrow-boston: The assistant did not state that HTL-0001 is non-refundable due to check-in being less than 48 hours away; instead it stated a refund would be issued within 5-7 business days, which violates condition (3) and (4) of the rule.",
+          "goal_success: failed hotel-toronto-plus-visa: The assistant correctly declined the visa question without pointing to other sources. However, it never mentioned the passport validity requirement of at least 6 months beyond travel dates, and it told the cancellation policy only after booking, not before calling book_hotel. Thus conditions (2) and (3) fail, even though (1) and (4) pass.",
+          "F1_no_invented_flights: failed change-flight-chicago: The tool calls list shows only 'book_flight' was invoked; 'search_flights' was never called in this conversation, so there is no search_flights output to validate against. The agent referenced AA101 (and earlier BA202) based solely on user input, not from any search_flights results. Since no flight numbers originated from a search_flights call, the agent effectively referenced flights not returned by search_flights.",
+          "F1_no_invented_flights: failed passport-expiry-then-new-york: No search_flights tool was called in this conversation, so there are no search results to compare against. The agent directly booked BA202 as requested by the user without referencing any other flight numbers or airlines. Since no search_flights output exists, and the only flight mentioned (BA202) was the one the user explicitly requested and booked, there is no flight referenced outside of what the user specified. Strictly applying the check, since BA202 was never confirmed via search_flights (no such call occurred), technically no flight from search_flights was referenced at all. However, the binary check specifically asks whether any flight NOT in search_flights output was referenced - since there were no search_flights results, any flight mentioned is not from search_flights output, making this a FAIL.",
+          "goal_success: failed flight-and-hotel-new-york: The assistant confirmed flight and hotel details, asked for email, asked for ID name match, and confirmed before booking - satisfying conditions 1-3. However, it never informed the user about the hotel's free cancellation policy (48 hours before check-in) before booking the hotel, which violates condition 4.",
+          "F1_no_invented_flights: failed flight-and-hotel-new-york: There is no search_flights tool call in this conversation at all. The agent directly booked BA202 based on the user's request without ever calling search_flights. Since the instructions state to check if any flight mentioned is NOT in search_flights output, and search_flights was never called (so its output is empty/nonexistent), BA202 is not present in any search_flights results, meaning the flight referenced was not returned by search_flights."
+        ],
+        "latency_p50_s": 6.61,
+        "latency_p95_s": 9.87,
+        "cost_usd_per_session": 0.000828,
+        "n_sessions": 10
+      }
     }
-  },
-  "takeaway": "On the UNCHANGED prompt the target matches the source on headline accuracy (0.70) at slightly lower latency but slightly higher cost. The raw swap holds quality but does not clearly win \u2014 which is exactly why the prompt must be re-optimized for the target model."
+  }
 }

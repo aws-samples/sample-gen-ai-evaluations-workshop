@@ -49,7 +49,7 @@ import model_config as mc  # noqa: E402
 
 REGION = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1"
 TARGET_MODEL = os.environ.get("E2E_TARGET_MODEL", mc.TARGET_MODEL.model_id)  # direct Bedrock id
-JUDGE_MODEL = os.environ.get("E2E_JUDGE_MODEL", mc.JUDGE_MODEL.model_id)
+JUDGE_MODEL = os.environ.get("E2E_JUDGE_MODEL", mc.AGENTCORE_EVALUATOR_JUDGE_MODEL.model_id)
 PROJECT = "mue2e" + secrets.token_hex(3)
 EVALUATOR = "goalsuccess"
 
