@@ -61,8 +61,9 @@ def main() -> None:
         cfg = dataclasses.replace(cfg, results_dir=args.results_dir)
     print(f"Config: {name} | {cfg}")
 
-    live_run.setup(cfg)
     try:
+        # Inside the try, so a deploy that fails partway still gets torn down.
+        live_run.setup(cfg)
         baseline = live_run.run_baseline(cfg)
         if args.action == "baseline":
             return

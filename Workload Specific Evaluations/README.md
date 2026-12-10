@@ -147,10 +147,10 @@ from the Chatbot module as the workload, scores them the same way (session-level
 plus binary per-criterion rubrics), and runs a notebook-driven hill-climbing optimizer that an LLM
 drives — proposing candidate prompts informed by the judge's reasoning on where the current best
 loses points, climbing until accuracy plateaus. Agents run on AgentCore Runtime behind a single
-AgentCore Gateway (inference targets routing to Bedrock for the target model and OpenAI first-party
-for the source), scored by AgentCore custom evaluators. The example migrates GPT-4.1 (OpenAI) to the
-newest Bedrock Sonnet, and reports the prompt that scores highest on the target at the same or lower
-latency and cost.
+AgentCore Gateway (inference targets routing to Bedrock, with OpenAI first-party and Azure OpenAI
+as example targets), scored by AgentCore custom evaluators. The example migrates GPT-5.6 Luna to
+GPT-6 Luna, both on Amazon Bedrock, and reports the prompt that scores highest on the target at the
+same or lower latency and cost.
 
 Key topics: evaluation-driven model migration, single AgentCore Gateway inference seam (model-based
 routing across Bedrock + OpenAI), per-session microVM fan-out on one Runtime, LLM-authored

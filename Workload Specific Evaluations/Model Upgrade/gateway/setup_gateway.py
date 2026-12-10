@@ -1,9 +1,11 @@
-"""Provision the single AgentCore Gateway with two inference provider targets, via boto3.
+"""Provision the single AgentCore Gateway and its inference provider targets, via boto3.
 
-One gateway, two inference targets:
-  - `openai`  -> OpenAI first-party (SOURCE model, GPT-4.1), API key from an
-                 AgentCore API-key credential provider.
-  - `bedrock` -> Amazon Bedrock     (TARGET model, newest Sonnet), gateway IAM role.
+One gateway, one inference target per provider:
+  - `bedrock` -> Amazon Bedrock, through the gateway IAM role. Always created.
+  - `openai`  -> OpenAI first-party, API key from an AgentCore API-key credential
+                 provider. Created with --with-openai (needs OPENAI_API_KEY).
+  - Azure OpenAI: an example target config (target-azure-openai.json).
+The source and target models can each be on any of these providers.
 
 The agent (and the notebook) then talk to ONE endpoint and select the backend purely
 by the request `model` field — model-based routing, the single-seam design.
@@ -115,22 +117,53 @@ GATEWAY_INLINE_POLICY = {
 }
 
 
+def _api_key_policy() -> dict:
+    """Lets the gateway read the API keys it stores for API-key targets (OpenAI, Azure):
+    it gets a workload access token, then the key from the AgentCore token vault, which
+    keeps the key in a Secrets Manager secret it manages. Scoped to this account and Region."""
+    account = boto3.client("sts").get_caller_identity()["Account"]
+    arn = f"arn:aws:bedrock-agentcore:{REGION}:{account}"
+    workload = [f"{arn}:workload-identity-directory/default",
+                f"{arn}:workload-identity-directory/default/workload-identity/{GATEWAY_NAME}-*"]
+    return {
+        "Version": "2012-10-17",
+        "Statement": [
+            {"Sid": "GetWorkloadAccessToken", "Effect": "Allow",
+             "Action": ["bedrock-agentcore:GetWorkloadAccessToken"], "Resource": workload},
+            {"Sid": "GetResourceApiKey", "Effect": "Allow",
+             "Action": ["bedrock-agentcore:GetResourceApiKey"],
+             "Resource": [f"{arn}:token-vault/default",
+                          f"{arn}:token-vault/default/apikeycredentialprovider/model-upgrade-*", *workload]},
+            {"Sid": "GetStoredApiKeySecret", "Effect": "Allow",
+             "Action": ["secretsmanager:GetSecretValue"],
+             "Resource": f"arn:aws:secretsmanager:{REGION}:{account}:secret:bedrock-agentcore-identity!default/apikey/*"},
+        ],
+    }
+
+
+def _put_role_policies() -> None:
+    iam.put_role_policy(RoleName=ROLE_NAME, PolicyName="bedrock-invoke",
+                        PolicyDocument=json.dumps(GATEWAY_INLINE_POLICY))
+    iam.put_role_policy(RoleName=ROLE_NAME, PolicyName="api-key-targets",
+                        PolicyDocument=json.dumps(_api_key_policy()))
+
+
 def _ensure_role() -> str:
     try:
         r = iam.create_role(
             RoleName=ROLE_NAME,
             AssumeRolePolicyDocument=json.dumps(GATEWAY_TRUST),
-            Description="Model Upgrade module: AgentCore Gateway inference role (Bedrock target).",
+            Description="Model Upgrade module: AgentCore Gateway inference role.",
         )
-        iam.put_role_policy(RoleName=ROLE_NAME, PolicyName="bedrock-invoke",
-                            PolicyDocument=json.dumps(GATEWAY_INLINE_POLICY))
+        _put_role_policies()
         _record(role_name=ROLE_NAME)
         print(f"  created IAM role {ROLE_NAME}")
         time.sleep(10)  # let the role propagate before the gateway assumes it
         return r["Role"]["Arn"]
     except ClientError as e:
         if e.response["Error"]["Code"] == "EntityAlreadyExists":
-            print(f"  reusing existing IAM role {ROLE_NAME}")
+            _put_role_policies()   # a role from an earlier version may lack the newer permissions
+            print(f"  reusing existing IAM role {ROLE_NAME} (policies refreshed)")
             return iam.get_role(RoleName=ROLE_NAME)["Role"]["Arn"]
         raise
 
@@ -241,11 +274,18 @@ def endpoint() -> None:
     print(json.loads(RESOLVED_PATH.read_text())["inference_base_url"])
 
 
+_GONE = ("ResourceNotFoundException", "NoSuchEntity")  # already deleted: counts as done
+
+
 def teardown() -> None:
+    """Delete what `create` recorded. The record (.teardown.json, .resolved.json) is only
+    removed once everything is gone; if any delete fails it is kept, so running teardown
+    again retries exactly what is left."""
     m = _manifest()
     if not m:
         print("Nothing recorded to tear down.")
         return
+    failed: list[str] = []
     gid = m.get("gateway_id")
     # targets -> gateway -> credential provider -> role (reverse of create)
     for key in ("openai_target_id", "bedrock_target_id"):
@@ -255,28 +295,42 @@ def teardown() -> None:
                 acc.delete_gateway_target(gatewayIdentifier=gid, targetId=tid)
                 print(f"deleted target {tid}")
             except ClientError as e:
-                print(f"target {tid}: {e.response['Error']['Code']}")
+                code = e.response["Error"]["Code"]
+                print(f"target {tid}: {code}")
+                if code not in _GONE:
+                    failed.append(f"target {tid}")
     if gid:
         # Target deletion is async; the gateway refuses deletion while any target
         # is still attached. Wait for targets to drain, then retry a few times.
+        deleted = False
         for attempt in range(5):
-            remaining = acc.list_gateway_targets(gatewayIdentifier=gid).get("items", [])
-            if not remaining:
-                try:
+            try:
+                remaining = acc.list_gateway_targets(gatewayIdentifier=gid).get("items", [])
+                if not remaining:
                     acc.delete_gateway(gatewayIdentifier=gid)
                     print(f"deleted gateway {gid}")
+                    deleted = True
                     break
-                except ClientError as e:
-                    print(f"gateway {gid} (attempt {attempt}): {e.response['Error']['Code']}")
+            except ClientError as e:
+                code = e.response["Error"]["Code"]
+                if code in _GONE:
+                    print(f"gateway {gid}: already deleted")
+                    deleted = True
+                    break
+                print(f"gateway {gid} (attempt {attempt}): {code}")
             time.sleep(8)
-        else:
-            print(f"gateway {gid}: could not delete (targets may still be draining — retry teardown)")
+        if not deleted:
+            print(f"gateway {gid}: could not delete (targets may still be draining)")
+            failed.append(f"gateway {gid}")
     if m.get("credential_provider_name"):
         try:
             acc.delete_api_key_credential_provider(name=m["credential_provider_name"])
             print(f"deleted credential provider {m['credential_provider_name']}")
         except ClientError as e:
-            print(f"credential provider: {e.response['Error']['Code']}")
+            code = e.response["Error"]["Code"]
+            print(f"credential provider: {code}")
+            if code not in _GONE:
+                failed.append(f"credential provider {m['credential_provider_name']}")
     if m.get("role_name"):
         try:
             for p in iam.list_role_policies(RoleName=m["role_name"])["PolicyNames"]:
@@ -284,7 +338,13 @@ def teardown() -> None:
             iam.delete_role(RoleName=m["role_name"])
             print(f"deleted IAM role {m['role_name']}")
         except ClientError as e:
-            print(f"role: {e.response['Error']['Code']}")
+            code = e.response["Error"]["Code"]
+            print(f"role: {code}")
+            if code not in _GONE:
+                failed.append(f"IAM role {m['role_name']}")
+    if failed:
+        sys.exit(f"teardown incomplete: {', '.join(failed)}. The record in {TEARDOWN_PATH.name} "
+                 "is kept; run teardown again to retry.")
     for p in (TEARDOWN_PATH, RESOLVED_PATH):
         if p.exists():
             p.unlink()

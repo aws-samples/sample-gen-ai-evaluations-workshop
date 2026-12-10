@@ -51,6 +51,7 @@ CONFIG_PATH = AGENTCORE_DIR / "agentcore.json"
 TARGETS_PATH = AGENTCORE_DIR / "aws-targets.json"
 STATE_PATH = AGENTCORE_DIR / ".cli" / "deployed-state.json"
 GATEWAY_RESOLVED = MODULE_ROOT / "gateway" / ".resolved.json"
+GATEWAY_RECORD = MODULE_ROOT / "gateway" / ".teardown.json"    # what setup_gateway.py created
 RUNTIME_NAME = "TravelAgent"
 TARGET_NAME = "default"
 
@@ -71,9 +72,16 @@ def _agentcore(*args: str) -> subprocess.CompletedProcess:
 
 def setup(run_config) -> dict:
     """Create the Gateway (if needed) and deploy the agent to AgentCore Runtime."""
+    # Add the OpenAI first-party target only when a model in this run is on it (needs OPENAI_API_KEY).
+    with_openai = any(m.provider == "openai" for m in (mc.SOURCE_MODEL, mc.TARGET_MODEL, mc.OPTIMIZER_MODEL))
     if not GATEWAY_RESOLVED.exists():
         print("1/3 Gateway ...")
-        subprocess.run([sys.executable, "gateway/setup_gateway.py", "create"], cwd=MODULE_ROOT, check=True)
+        subprocess.run([sys.executable, "gateway/setup_gateway.py", "create"] + (["--with-openai"] if with_openai else []),
+                       cwd=MODULE_ROOT, check=True)
+    elif with_openai and "openai_target_id" not in json.loads(
+            (GATEWAY_RECORD.read_text() if GATEWAY_RECORD.exists() else "{}")):
+        raise RuntimeError("This run uses an OpenAI first-party model, but the existing Gateway has no OpenAI target. "
+                           "Run `python gateway/setup_gateway.py teardown`, then start again.")
     else:
         print("1/3 Gateway already set up:", json.loads(GATEWAY_RESOLVED.read_text())["gateway_id"])
     account = boto3.client("sts").get_caller_identity()["Account"]
@@ -99,7 +107,11 @@ def runtime_info() -> dict:
 def teardown(run_config) -> None:
     """Remove the Runtime deployment (deploy an empty project, then restore the config),
     the Gateway and the AgentCore evaluators. Same approach as the AgentCore module's
-    src/cleanup.py."""
+    src/cleanup.py.
+
+    Each step runs even if an earlier one fails (a setup that failed partway leaves only
+    some of these resources), and any failures are reported together at the end."""
+    failed: list[str] = []
     if TARGETS_PATH.exists():
         original = CONFIG_PATH.read_bytes()
         config = json.loads(original)
@@ -110,13 +122,23 @@ def teardown(run_config) -> None:
             print("1/3 Remove the Runtime. The AgentCore CLI has no delete command: it deploys an empty\n"
                   "    project, which tears the stack down. Its 'Deployed' message below means removed.")
             _agentcore("deploy", "--target", TARGET_NAME, "--yes")
+        except Exception as e:
+            failed.append(f"Runtime ({e})")
         finally:
             CONFIG_PATH.write_bytes(original)
-    if GATEWAY_RESOLVED.exists() or (MODULE_ROOT / "gateway" / ".teardown.json").exists():
+    if GATEWAY_RESOLVED.exists() or GATEWAY_RECORD.exists():
         print("2/3 Remove the Gateway ...")
-        subprocess.run([sys.executable, "gateway/setup_gateway.py", "teardown"], cwd=MODULE_ROOT, check=True)
-    print("3/3 Remove the AgentCore evaluators:", ", ".join(delete_evaluators(_control_client())) or "none found")
-    _evaluator_ids.clear()
+        try:
+            subprocess.run([sys.executable, "gateway/setup_gateway.py", "teardown"], cwd=MODULE_ROOT, check=True)
+        except Exception as e:
+            failed.append(f"Gateway ({e})")
+    try:
+        print("3/3 Remove the AgentCore evaluators:", ", ".join(delete_evaluators(_control_client())) or "none found")
+        _evaluator_ids.clear()
+    except Exception as e:
+        failed.append(f"evaluators ({e})")
+    if failed:
+        raise RuntimeError("Teardown incomplete; run it again to retry: " + "; ".join(failed))
     print("Teardown complete. Retained CloudWatch log groups, if any, are not removed.")
 
 

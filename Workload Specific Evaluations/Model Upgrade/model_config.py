@@ -109,8 +109,8 @@ EXAMPLE_SOURCE_OPENAI_1P = ModelSpec(
     label="GPT-4.1 (OpenAI first-party)",
     model_id="gpt-4.1",
     provider="openai",       # -> gateway/target-openai.json (endpoint https://api.openai.com)
-    price_in_per_1m=2.00,    # PLACEHOLDER — verify against https://openai.com/api/pricing/
-    price_out_per_1m=8.00,   # PLACEHOLDER
+    price_in_per_1m=2.00,    # OpenAI list price, checked 2026-12-10; confirm at https://openai.com/api/pricing/
+    price_out_per_1m=8.00,
 )
 EXAMPLE_SOURCE_AZURE_OPENAI = ModelSpec(
     label="GPT-4.1 (Azure OpenAI)",
