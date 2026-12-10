@@ -12,10 +12,25 @@ teach through questions, small implementation steps, and applied challenges.
 4. Work through one question at a time; the assistant checks your reasoning
    before advancing.
 
-## Two modes: Learn vs. Build
+## Three modes: Learn, Advise, Build
 
-- **Learn mode (tutor)** — the SKILLs below teach evaluation techniques through hands-on, Socratic challenges. Say _"Teach me about [topic]."_
-- **Build mode (`eval-builder`)** — a separate skill that **builds real evals for your own workload** using a failure-first approach: it discovers what's actually failing, maps failures to the right workshop modules, and scaffolds binary pass/fail judges. It also has a **Review mode** that grades your existing eval pipeline against what the workshop teaches.
+- **Learn mode (tutor)**: the SKILLs below teach evaluation techniques through hands-on, Socratic challenges. Say _"Teach me about [topic]."_
+- **Advise mode (`eval-advisor`)**: a consultant that talks with you to decide **what** to evaluate and in what order. It looks at what exists in your repo, starts you on error analysis of real traces, and writes `evals/eval-brief.md` with ordered next steps.
+- **Build mode (`eval-builder`)**: a separate skill that **builds real evals for your own workload** using a failure-first approach: it discovers what's actually failing, maps failures to the right workshop modules, and scaffolds binary pass/fail judges. It also has a **Review mode** that grades your existing eval pipeline against what the workshop teaches.
+
+### Which mode do I use?
+
+| You want to... | Use |
+|---|---|
+| Understand a technique (judges, trace review, RAG metrics) | Learn (tutor) |
+| Decide where to start, or what an evaluation framework for your app should include | Advise (`eval-advisor`) |
+| Create and run evals for your app now, or review the evals you already have | Build (`eval-builder`) |
+
+A common path: advise (decide, and start looking at traces) -> build (scaffold the evals). Use the tutor at any point to learn a topic in depth. Advise and Build both run in **your own** workload repository.
+
+## Advise mode: `eval-advisor`
+
+[`eval-advisor`](../plugins/eval-advisor/) is a plugin for Kiro, Claude Code, and Codex, installed the same way as `eval-builder` below (use `eval-advisor` as the plugin name and `plugins/eval-advisor` as the Kiro folder). Run it from the repository that holds your workload and say _"help me decide what to evaluate"_. It reads local files read-only, never runs your workload, and writes `evals/eval-brief.md`. To continue later, say _"continue from my eval brief"_. To build, start `eval-builder` and tell it to read `evals/eval-brief.md` first.
 
 ## Build mode: `eval-builder`
 
@@ -116,4 +131,10 @@ lesson from source notebooks. Validate changes with:
 
 ```bash
 bash meta/validate_skills.sh path/to/SKILL-name.md
+```
+
+If you change the module layout, also check that the `eval-advisor` routing table still points at real paths (run from the repository root):
+
+```bash
+python3 plugins/eval-advisor/tests/test_routing_paths.py
 ```
