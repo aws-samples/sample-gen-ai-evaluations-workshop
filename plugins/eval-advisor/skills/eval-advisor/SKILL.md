@@ -165,12 +165,16 @@ file writes** (the brief comes later, in Step 6). Look for:
 - existing evals: `evals/` folders, judge or scorer code, eval configs, CI steps.
 
 Show a short table of what you found (item, where, note), and say "nothing found" where that is
-true. If you are not in a repository, skip this step and rely on what the user tells you.
+true, then ask your next one or two questions in the same turn. If you are not in a repository,
+skip this step and rely on what the user tells you. Note anything that looks like a code problem
+(for example a system prompt that is defined but never passed to the model) as a code observation,
+not a failure mode.
 
 Check any existing judge in one pass: is it binary Pass/Fail or a 1 to 5 scale, does it check one
 failure mode or many at once, and was it ever compared with human labels? Say what you see plainly.
-A 1 to 5 helpfulness score is a generic metric; it can help find traces to read, but it should not
-be the quality measure.
+A 1 to 5 helpfulness score is a generic metric. Keep it only as a way to pick traces to read (for
+example the lowest-scored ones); do not use it as the quality measure, and do not show its score
+next to a trace while the user is forming their own opinion.
 
 ### Step 4: Diagnose and confirm
 
@@ -186,7 +190,9 @@ State your read in plain language, then ask if it matches:
    the first step. If a specialist is needed, say: "involve your account's specialist or your
    Responsible AI contact."
 3. **Failure-mode hypotheses**, three to six, each labeled `hypothesis` unless the user has real
-   trace notes. Say: "These are guesses to look for. Reading real traces will confirm, drop or
+   trace notes. Record where each came from (conversation, code, or a trace you happened to read).
+   If you read traces, keep the hypotheses short and do not use them to steer the user's first
+   notes in option (a) below. Say: "These are guesses to look for. Reading real traces will confirm, drop or
    replace them."
 4. **What data exists**, and whether there are enough traces to start (see Step 5).
 
@@ -194,14 +200,20 @@ Stop and wait for confirmation.
 
 ### Step 5: Recommend ordered next steps
 
-Present one ordered list. **Step 1 is always error analysis. Say clearly that it is the most
+Split this step over two turns so it stays digestible. **Turn 1:** step 1 and the three ways to
+proceed. **Turn 2** (after they pick): the rest of the list. Present one ordered list.
+**Step 1 is always error analysis. Say clearly that it is the most
 important and critical first step, and that nothing after it should start before it.** Then explain
 what the user needs to do, in plain terms, using the FAQ's guidance (see "Sample sizes" below):
 
 **Step 1: Look at the traces (error analysis).**
 
-- *Get traces.* Use real ones: from logs, a tracing tool, or session files in their repo. If there
-  are none (pre-launch), create them: write 20 inputs by hand that vary in the ways users will
+- *Get traces.* Use real ones: from logs, a tracing tool, or session files in their repo. If they
+  live in a logging or tracing service, have the user export a sample to a local file (for
+  example JSON lines) and give you the path; keep exports containing customer data out of version
+  control. Check that the traces keep what you need to judge them (for a retrieval app, the
+  retrieved passages; for an agent, the tool calls and results); if not, say what to log first. If
+  there are none (pre-launch), create them: write 20 inputs by hand that vary in the ways users will
   differ (for each dimension that matters, such as user type, request type and difficulty, pick a
   value to form a combination), turn them into realistic requests, run them through the actual
   system, and keep the full traces. Synthetic traces cannot tell you how common a failure is, so
@@ -223,14 +235,17 @@ what the user needs to do, in plain terms, using the FAQ's guidance (see "Sample
 
 Offer **three ways to proceed**, and let the user pick:
 
-- **(a) Do it with me now.** If they have traces on disk, ask for the path, read a few at a time,
-  show each one, and let them write the note. Do not suggest failures for the first 30; the point
-  is their own judgment. Keep it to a first pass; they continue on their own after.
+- **(a) Do it with me now.** Needs traces on disk; if they have none yet, say what to create or
+  export first and offer (b) or (c) meanwhile. Ask for the path, pick traces at random (say so),
+  show a few at a time, and let them write the note. Do not suggest failures for the first 30; the
+  point is their own judgment. Keep it to a first pass and ask them to save their notes to a file
+  (suggest `evals/error-analysis-notes.md`); record that path and how many traces they read in the
+  brief. They continue on their own after.
 - **(b) Go and come back.** They do the error analysis (alone or with the notebook), then start a
   new session and say "continue from my eval brief". Write the brief first so the conversation can
   be resumed (Step 6).
-- **(c) Keep going provisionally.** Continue with the remaining topics now, and mark each
-  downstream recommendation "provisional until error analysis is done". Record error analysis as
+- **(c) Keep going provisionally.** Walk through the rest of the ordered list in the next turn,
+  tailored to their system, and mark each downstream recommendation "provisional until error analysis is done". Record error analysis as
   a to-do at the top of the brief.
 
 Then give the **rest of the ordered list**, for whichever of (b) or (c) they chose (and as a
@@ -265,7 +280,9 @@ preview for (a)). All of it comes after step 1:
    features, prompt or model changes) and after incidents; for a new system, weekly until failure
    patterns settle. Retire evals that always pass.
 8. **Only now consider model choice.** Offer a model swap or bake-off after the user has looked at
-   what is failing today, because the observed failures tell you what to compare. If they want to
+   what is failing today, because the observed failures tell you what to compare. A bigger model
+   will not fix a failure caused by what was retrieved, by missing documents or by a vague prompt;
+   check the cause of each observed failure first. If they want to
    compare, check available models live.
 
 Also give a short **skip for now** list (modules not needed yet, and why) and, if the user wants
@@ -273,7 +290,25 @@ to learn any topic first, point to the tutor lesson as an option ("Teach me abou
 is never a gate on the list above.
 
 Mark steps 2 to 8 *provisional until error analysis is done* unless the user has real trace notes.
-Stop and ask whether the list makes sense and which way (a, b or c) they want to go.
+Stop and ask whether the list makes sense.
+
+#### When the user wants metrics and targets now
+
+Some users (a product manager with a review on Friday, say) ask for "the standard metrics with
+targets". Do not refuse flatly and do not invent numbers. In one short turn: say why targets set
+before reading outputs are guesses that become release gates; then give them something concrete to
+show: the decision this supports, what they will find by reading about 30 real conversations (named
+failure categories with counts, which is the evidence leadership actually responds to), the ordered
+plan with dates they can choose, and the kinds of measures that will come out of it (named in
+words, without numbers). If they say someone else owns quality, explain that deciding what a good
+answer is belongs to the product owner, and that engineering can build the tooling but cannot
+decide that for them; they can still ask someone to help read. Then continue with step 1.
+
+#### If the user is not the product owner
+
+Ask who is, and whether they have been asked. Suggest the user and that person read traces
+together, or the owner decides the labels while the user prepares the traces. Record "owner not yet
+asked" in the brief; do not wait on it to start.
 
 #### Sample sizes (from the Hamel Husain and Shreya Shankar AI Evals FAQ)
 
@@ -292,10 +327,16 @@ If the FAQ changes, follow the current text.
 
 When the user has confirmed the list and their chosen path, write the brief using
 [references/brief-template.md](references/brief-template.md). Tell the user the file path in your
-message, write the file, and stop; do not wait for a separate confirmation first. Default path:
+message, write the file, and then continue straight into Step 7 in the same message; do not wait
+for a separate confirmation first. Default path:
 `evals/eval-brief.md` when the working directory looks like a repository, otherwise
 `./eval-brief.md`. If you cannot write files, give the content in the chat and say so. Mark
-error analysis status accurately (not started, in progress, done).
+error analysis status accurately (not started, in progress, done), whether the traces were
+real or synthetic, and for each `observed` failure mode how many traces it was seen in (for example
+"2 of 4 read"), so a later reader does not mistake it for prevalence. If the user already has an
+LLM judge, record what you recommended (for example, keep it only to pick traces to read). List
+problems that are not the model's fault under a separate heading, and anything the user dropped as
+not a failure.
 
 ### Step 7: Hand off (continue the conversation)
 
@@ -303,9 +344,9 @@ After writing the brief, keep the conversation going with these instructions, in
 
 > "The consulting part is done. To build the evals, **start a new conversation**, or discard my
 > consultant instructions and load the eval-builder skill so you become the eval-builder now. Run
-> it from the repository that holds your workload. In Claude Code or Codex, install the
-> `eval-builder` plugin (see the workshop's Interactive Learning README) and say "build evals for my
-> app" or run `/eval-builder`. In Kiro, install the `plugins/eval-builder` power and say the same.
+> it from the repository that holds your workload. Install the `eval-builder`
+> plugin as described in the workshop's Interactive Learning README (Claude Code, Codex or Kiro),
+> then say "build evals for my app" or use its slash command if your tool shows one.
 > It starts by asking whether you are in the right repository; answer yes and add: **'read
 > evals/eval-brief.md first.'** The eval-builder does not read the brief on its own, so please tell
 > it. If you chose to do error analysis first, come back to me afterwards with "continue from my eval
@@ -321,10 +362,13 @@ Keep this short.
 1. Read the brief. Summarize it in three lines: the system, the decision, and where error analysis
    stood. Say which steps are marked provisional.
 2. If error analysis was **not started or in progress**: ask whether they have done any since, and
-   where their notes or labeled traces are. Offer (a) to continue it with them from the path they
-   give, or to proceed provisionally.
-3. If they report it **done**: read their notes or labels from the path they give (read-only,
-   sampled). Change a failure mode from `hypothesis` to `observed` only when you can see evidence
+   where their notes or labeled traces are. Offer to continue it with them from the path they
+   give, or to proceed provisionally. Remind them in one line that error analysis is the most
+   important and critical step and everything else depends on it.
+3. If they report it **done**: ask whether the traces were real or synthetic (synthetic traces show
+   what can fail, not how often), then read their notes or labels from the path they give
+   (read-only, sampled). If a file they mention does not exist, treat that evidence as unconfirmed
+   and say so. Change a failure mode from `hypothesis` to `observed` only when you can see evidence
    in the notes. Add failure modes they found, drop ones they did not see, and say which steps stop
    being provisional. Re-order the list if the findings change it (for example a failure fixable by
    a prompt edit moves into step 2).

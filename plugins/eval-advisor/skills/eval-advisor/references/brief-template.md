@@ -42,6 +42,8 @@ evaluation work should help make (ship, choose between options, prove it is read
 - Existing evals or judges: <paths and one line on what each checks, or none>
 - Who decides what a good answer is: <name or role; the product owner or equivalent>
 - Consequence if wrong: <what can it spend, change, or advise; can it be undone>
+- Code observations: <things noticed in the code to verify, not failure modes>
+- Traces are: <real | synthetic | mixed>; owner asked: <yes | not yet>
 
 ## 3. Recommended next steps, in order
 Step 1 comes first and the rest depend on it. Anything marked provisional may change once step
@@ -55,9 +57,10 @@ Step 1 comes first and the rest depend on it. Anything marked provisional may ch
 ## 4. Failure modes
 | # | Failure mode (specific) | Evidence | Where it came from | Likely check |
 |---|---|---|---|---|
-| F1 | <what goes wrong> | hypothesis \| observed | <conversation, code, trace ids> | code check \| judge \| human review |
+| F1 | <what goes wrong> | hypothesis \| observed (n of N traces read) | <conversation, code, trace ids> | code check \| judge \| human review |
 
 Hypotheses are guesses to look for in the traces. They are not findings.
+Also list problems that are not the model's fault, and anything dropped as not a failure.
 
 ## 5. Datasets and labels
 - Discovery pool: <about 100 diverse traces; how they will be sampled or created>
