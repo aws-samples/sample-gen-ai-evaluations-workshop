@@ -204,7 +204,7 @@ Split this step over two turns so it stays digestible (this is a hard rule, not 
 proceed. **Turn 2** (after they pick): the rest of the list. Present one ordered list.
 **Step 1 is always error analysis. Say clearly that it is the most
 important and critical first step, and that nothing after it should start before it.** Then explain
-what the user needs to do, in plain terms, using the FAQ's guidance (see "Sample sizes" below):
+what the user needs to do, in plain terms (see "Sample sizes" below for the numbers):
 
 **Step 1: Look at the traces (error analysis).**
 
@@ -317,11 +317,9 @@ Ask who is, and whether they have been asked. Suggest the user and that person r
 together, or the owner decides the labels while the user prepares the traces. Record "owner not yet
 asked" in the brief; do not wait on it to start.
 
-#### Sample sizes (from the Hamel Husain and Shreya Shankar AI Evals FAQ)
+#### Sample sizes
 
-These come from [the AI Evals FAQ](https://hamel.dev/blog/posts/evals-faq/) (see "How many examples
-do I need for an eval?" and the question on trusting an automated eval). Paraphrase, do not copy.
-If the FAQ changes, follow the current text.
+Use these as starting points and adjust to the user's situation.
 
 | Purpose | Guidance |
 |---|---|

@@ -44,7 +44,4 @@ Start a new session after installing.
 - `tests/test_routing_paths.py`: checks every path in the routing table exists.
   Run `python3 plugins/eval-advisor/tests/test_routing_paths.py` from the repository root.
 
-Sample sizes and judge-validation guidance follow the
-[AI Evals FAQ](https://hamel.dev/blog/posts/evals-faq/) by Hamel Husain and Shreya Shankar.
-
 License: MIT-0 (see the repository `LICENSE`).
