@@ -6,7 +6,7 @@ later session (the advisor in resume mode, or the eval-builder) pick up where th
 Default path: `evals/eval-brief.md` when the working directory looks like a repository (a `.git`
 folder, or a dependency manifest such as `pyproject.toml`, `package.json` or `requirements.txt`).
 Otherwise `./eval-brief.md` in the current directory. Say the path to the user, write the file,
-and stop. Do not wait for a confirmation that the file may be written; offer to move it
+and then give the hand-off (SKILL.md Step 7) in the same message. Do not wait for a confirmation that the file may be written; offer to move it
 afterwards.
 
 Rules for filling it:

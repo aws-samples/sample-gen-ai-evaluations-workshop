@@ -200,7 +200,7 @@ Stop and wait for confirmation.
 
 ### Step 5: Recommend ordered next steps
 
-Split this step over two turns so it stays digestible. **Turn 1:** step 1 and the three ways to
+Split this step over two turns so it stays digestible (this is a hard rule, not a suggestion). **Turn 1:** step 1 and the three ways to
 proceed. **Turn 2** (after they pick): the rest of the list. Present one ordered list.
 **Step 1 is always error analysis. Say clearly that it is the most
 important and critical first step, and that nothing after it should start before it.** Then explain
@@ -212,7 +212,8 @@ what the user needs to do, in plain terms, using the FAQ's guidance (see "Sample
   live in a logging or tracing service, have the user export a sample to a local file (for
   example JSON lines) and give you the path; keep exports containing customer data out of version
   control. Check that the traces keep what you need to judge them (for a retrieval app, the
-  retrieved passages; for an agent, the tool calls and results); if not, say what to log first. If
+  retrieved passages and which document version they came from; for an agent, the tool calls and
+  results); if not, say what to log first. If
   there are none (pre-launch), create them: write 20 inputs by hand that vary in the ways users will
   differ (for each dimension that matters, such as user type, request type and difficulty, pick a
   value to form a combination), turn them into realistic requests, run them through the actual
@@ -303,6 +304,12 @@ plan with dates they can choose, and the kinds of measures that will come out of
 words, without numbers). If they say someone else owns quality, explain that deciding what a good
 answer is belongs to the product owner, and that engineering can build the tooling but cannot
 decide that for them; they can still ask someone to help read. Then continue with step 1.
+
+The generic metric names people ask for (faithfulness, helpfulness, relevance) may be named, but
+explain that each becomes a specific yes/no check on one failure (for example "states a claim not
+in the documents") only after you have seen real failures. If they push back a second time, repeat
+the one practical reason, not the whole argument, and restate what they can show on the date they
+gave. Do not skip the first intake questions: ask one or two in the same turn.
 
 #### If the user is not the product owner
 
