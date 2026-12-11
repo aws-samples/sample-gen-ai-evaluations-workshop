@@ -9,5 +9,6 @@ cdk/node_modules/
 .cache/
 .cli/
 aws-targets.json
+gateway-invoke-policy.generated.json
 *.zip
 */staging/

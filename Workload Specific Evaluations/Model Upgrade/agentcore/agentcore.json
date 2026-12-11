@@ -19,7 +19,7 @@
       "networkMode": "PUBLIC",
       "protocol": "HTTP",
       "authorizerType": "AWS_IAM",
-      "additionalPolicies": ["../agentcore/gateway-invoke-policy.json"],
+      "additionalPolicies": ["../agentcore/gateway-invoke-policy.generated.json"],
       "instrumentation": {
         "enableOtel": true
       },
