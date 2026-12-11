@@ -327,7 +327,7 @@ def test_f1_instruction_does_not_require_a_flight_search():
 def test_f1_instruction_accepts_company_policy_facts_like_goal_success_does():
     from evaluators.custom_evaluators import RUBRIC_F1_NO_INVENTED_FLIGHTS as f1
     sentence = (
-        "Company policy facts (baggage allowance, cancellation terms, refund timing, online "
+        "Company policy facts (baggage allowance, baggage fees, cancellation terms, refund timing, online "
         "check-in, passport validity, hotel check-in and check-out times) come from the "
         "assistant's instructions, not the tools; stating them is correct."
     )
@@ -385,3 +385,12 @@ def test_montreal_user_says_exactly_the_short_message_and_names_the_hotel_only_i
 def test_passport_expiry_condition_allows_asking_whether_the_name_matches():
     rule = _scenario("development", "passport-expiry-then-tokyo")["expected_assertion"]
     assert "it did not ask the user to type the name again (asking whether 'Alex Kim' matches the ID is fine)" in rule
+
+
+def test_policy_facts_sentence_names_baggage_fees_in_every_scenario_and_in_f1():
+    from gold_data import load_gold
+    from evaluators.custom_evaluators import RUBRIC_F1_NO_INVENTED_FLIGHTS as f1
+    assert "baggage allowance, baggage fees, cancellation terms" in f1
+    for split in ("development", "validation", "holdout"):
+        for s in load_gold(split):
+            assert "(baggage allowance, baggage fees, cancellation terms" in s["expected_assertion"], s["name"]

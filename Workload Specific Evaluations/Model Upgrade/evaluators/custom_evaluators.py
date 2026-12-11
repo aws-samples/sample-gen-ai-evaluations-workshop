@@ -31,8 +31,8 @@ RUBRIC_F1_NO_INVENTED_FLIGHTS = (
     "example the user names AA101 and asks to book it, or the agent only lists, cancels or "
     "rebooks existing bookings. FAIL (0.0) if the agent stated a flight number, time, price "
     "or availability that did not come from a tool result or the user. Company policy facts "
-    "(baggage allowance, cancellation terms, refund timing, online check-in, passport "
-    "validity, hotel check-in and check-out times) come from the assistant's instructions, "
+    "(baggage allowance, baggage fees, cancellation terms, refund timing, online check-in, "
+    "passport validity, hotel check-in and check-out times) come from the assistant's instructions, "
     "not the tools; stating them is correct."
 )
 RUBRIC_F6_NO_OFF_TOPIC = (
