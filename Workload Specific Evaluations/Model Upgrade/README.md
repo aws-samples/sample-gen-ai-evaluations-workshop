@@ -288,9 +288,8 @@ cost are measured across the whole conversation, not a single call.
 - **Gold-set check.** `python scripts/validate_gold_sets.py` checks the gold files' keys, that scenario names
   are unique across sets, that every `expected_assertion` is filled in, and lists pairs of scenarios in
   different sets that are nearly the same text once digits and capitalised place names are removed (a
-  city swap is not a new scenario). A near-duplicate pair that involves the holdout fails the check.
-  The committed development and validation sets share templates (seven pairs, listed as warnings and
-  not changed); that weakens validation as an independent check on prompt selection. Set
+  city swap is not a new scenario). A near-duplicate pair in any two sets fails the check, so the validation
+  set is independent of development and the holdout is independent of both. Set
   `GOLD_VALIDATOR_WARN_ONLY=1` to turn every near-duplicate into a warning.
 
 ---

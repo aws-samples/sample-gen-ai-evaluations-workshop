@@ -1,6 +1,6 @@
 """Check the gold scenario files before spending anything on a run.
 
-    python scripts/validate_gold_sets.py              # strict by default: a near-duplicate of the holdout fails
+    python scripts/validate_gold_sets.py              # strict by default: a near-duplicate across sets fails
     GOLD_VALIDATOR_WARN_ONLY=1 python scripts/validate_gold_sets.py   # opt out: every near-duplicate is a warning
 
 Checks, over data/gold_development.jsonl, gold_validation.jsonl and gold_holdout.jsonl:
@@ -13,11 +13,9 @@ Checks, over data/gold_development.jsonl, gold_validation.jsonl and gold_holdout
      difflib similarity ratio above NEAR_DUPLICATE_THRESHOLD are reported. A holdout that only swaps
      the city of a validation scenario is not a new test, and this is what catches it.
 
-Checks 1 to 3 always fail the run (exit 1). Check 4 is an ERROR by default for any pair that involves the
-holdout (a holdout that repeats a development or validation scenario is not held out). A pair of development
-and validation scenarios is reported as a WARNING: the committed development and validation sets are city
-swaps of each other, which weakens validation as an independent check but is not changed here.
-GOLD_VALIDATOR_WARN_ONLY=1 turns every near-duplicate into a warning.
+Checks 1 to 3 always fail the run (exit 1). Check 4 is an ERROR by default for any pair of scenarios in different sets (a holdout that repeats a
+development or validation scenario is not held out, and a validation set that repeats development is not an
+independent check). GOLD_VALIDATOR_WARN_ONLY=1 turns every near-duplicate into a warning.
 """
 from __future__ import annotations
 
@@ -35,10 +33,9 @@ REQUIRED_KEYS = ("name", "input", "expected_assertion", "metadata")
 # Chosen from the committed sets: scenarios that differ only in city, date and name score 0.94 to 1.00;
 # across the 300 cross-set pairs the median is 0.08 and the highest pair below 0.85 is 0.77.
 NEAR_DUPLICATE_THRESHOLD = 0.85
-# A near-duplicate pair that involves one of these sets is an error. The committed development and validation
-# sets share templates, so only the holdout is strict today. Once the validation set is rewritten, set this to
-# SPLITS: any near-duplicate across any two sets then fails the check.
-STRICT_SETS = ("holdout",)
+# A near-duplicate pair that involves one of these sets is an error: any near-duplicate across any two sets
+# fails the check.
+STRICT_SETS = SPLITS
 
 _CAPITALISED = re.compile(r"\b[A-Z][A-Za-z]*\b")
 _DIGITS = re.compile(r"\d+")
@@ -117,9 +114,8 @@ def main() -> int:
     for ratio, a, b in pairs:
         is_error = not warn_only and (a[0] in STRICT_SETS or b[0] in STRICT_SETS)
         failing += is_error
-        known = "" if is_error or a[0] in STRICT_SETS or b[0] in STRICT_SETS else "  [known, unchanged: development and validation share templates]"
         print(f"{'ERROR  ' if is_error else 'WARNING'} near-duplicate across sets ({ratio:.2f} > {NEAR_DUPLICATE_THRESHOLD}): "
-              f"{a[0]}/{a[1]}  ~  {b[0]}/{b[1]}{known}")
+              f"{a[0]}/{a[1]}  ~  {b[0]}/{b[1]}")
     total = sum(len(r) for r in sets.values())
     print(f"{total} scenarios in {len(sets)} sets: {len(errors)} error(s), {len(pairs)} near-duplicate pair(s), "
           f"{failing} of them an error"

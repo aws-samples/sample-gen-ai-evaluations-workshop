@@ -274,7 +274,7 @@ def test_committed_sets_pass_the_schema_check_and_the_holdout_has_no_near_duplic
     sets, errors = v.load()
     assert errors == [] and v.check_schema(sets) == []
     assert [len(sets[s]) for s in ("development", "validation", "holdout")] == [10, 10, 30]
-    assert [p for p in v.near_duplicates(sets) if "holdout" in (p[1][0], p[2][0])] == []
+    assert v.near_duplicates(sets) == []     # no pair of scenarios in different sets is a near-duplicate
 
 
 def test_validator_fails_by_default_on_a_holdout_near_duplicate_and_warn_only_opts_out(monkeypatch):
@@ -292,7 +292,7 @@ def test_validator_fails_by_default_on_a_holdout_near_duplicate_and_warn_only_op
 def test_the_committed_sets_pass_the_validator_by_default(monkeypatch):
     import validate_gold_sets as v
     monkeypatch.delenv("GOLD_VALIDATOR_WARN_ONLY", raising=False)
-    assert v.main() == 0     # development and validation pairs are warnings; none involves the holdout
+    assert v.main() == 0     # no near-duplicate pair between any two sets
 
 
 def test_strict_sets_switch_makes_a_development_validation_pair_an_error(monkeypatch):
@@ -302,9 +302,10 @@ def test_strict_sets_switch_makes_a_development_validation_pair_an_error(monkeyp
             "holdout": []}
     monkeypatch.setattr(v, "load", lambda: (sets, []))
     monkeypatch.delenv("GOLD_VALIDATOR_WARN_ONLY", raising=False)
-    assert v.main() == 0                                   # today: a warning
-    monkeypatch.setattr(v, "STRICT_SETS", v.SPLITS)
-    assert v.main() == 1                                   # after the validation rewrite: an error
+    assert v.STRICT_SETS == v.SPLITS
+    assert v.main() == 1                                   # any cross-set pair is an error
+    monkeypatch.setattr(v, "STRICT_SETS", ("holdout",))
+    assert v.main() == 0                                   # only the holdout strict: a warning
 
 
 def test_short_verdict_lists_names_not_change_descriptions():
