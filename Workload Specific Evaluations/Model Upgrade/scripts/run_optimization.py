@@ -30,6 +30,7 @@ Order and guards (same as the notebook):
                 --allow-holdout-rerun is given (and then recorded); a lock for another holdout file
                 does not block and is kept under `replaces`
   7. save       results written to results_dir (scores, prompts, failure reasons; the optimizer's feedback log)
+                and <set>-conversations.json for each set (transcripts, tool calls, judge reasons)
   8. teardown   always, even if a step fails (unless --keep)
 
 Needs AWS credentials with Bedrock model access, the agentcore CLI and a CDK-bootstrapped
@@ -102,6 +103,8 @@ def main() -> None:
             holdout = live_run.run_holdout(cfg, result.best.prompt, result.best.label, allow_rerun=args.allow_holdout_rerun)
             print({k: v.accuracy for k, v in holdout.items() if k not in ('prompt', 'label', 'lock')})
         live_run.save_run(cfg, baseline, result, validation, holdout, choice)
+        for split in ("development", "validation", "holdout"):   # transcripts and judge reasons, for reading afterwards
+            live_run.dump_conversations(cfg, split)
     finally:
         if not args.keep:
             live_run.teardown(cfg)
