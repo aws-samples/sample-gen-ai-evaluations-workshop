@@ -121,7 +121,7 @@ def choose(
                 outcome, reason = "eligible", "no worse on any measure; better on " + ", ".join(better)
                 eligible.append((label, c))
             elif not worse:
-                outcome, reason = "rejected", "no better than the current setup on any measure"
+                outcome, reason = "rejected", "equal to the current setup on every measure"
             elif better:
                 outcome, reason = "needs a person", f"better on {', '.join(better)}, worse on {', '.join(worse)}"
             else:

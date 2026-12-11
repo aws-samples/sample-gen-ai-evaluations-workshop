@@ -35,7 +35,7 @@ def climb_table(result: HillClimbResult) -> pd.DataFrame:
         for cand in g.candidates:
             note = ""
             if cand is best:
-                note = "best this round -> kept" if kept else "best this round, but no better -> not kept"
+                note = "best this round -> kept" if kept else "best this round, not ahead of the kept prompt -> not kept"
             rows.append(row(g.index, cand, cand.label.split(":")[0], note))
         if kept:
             incumbent = best
@@ -116,9 +116,10 @@ def baseline_summary(source, target, source_name: str, target_name: str) -> str:
         verdict = f"scores lower on {target_name} ({b:.1f}) than on {source_name} ({a:.1f}) on development"
     else:
         verdict = f"scores higher on {target_name} ({b:.1f}) than on {source_name} ({a:.1f}) on development"
-    return (f"With the current prompt unchanged, the result {verdict} (the committed run). A newer model is not "
-            "worse in general; the prompt was written and tuned for the current model, and the new model may follow "
-            "it differently. That is why a target model often needs prompt optimization before you switch to it.")
+    return (f"With the current prompt unchanged, the result {verdict} (the committed run). The prompt was written and "
+            "tuned for the current model, and a different model may follow it differently, so the same prompt can "
+            "score differently on the new model. That is the reason to evaluate the new model, and to optimize the "
+            "prompt for it, before you switch.")
 
 
 def _count(c) -> str:
@@ -127,37 +128,101 @@ def _count(c) -> str:
     return f"{round(c.accuracy * n)}/{n}"
 
 
+def _passed(c) -> int:
+    n = c.n_scored if c.n_scored is not None else c.n_sessions
+    return round(c.accuracy * n)
+
+
+def pick_best(candidates: dict) -> str:
+    """The label of the best candidate: most conversations passed, then lower cost, then lower p50 latency.
+    Unknown cost or latency ranks after a known one. A tie keeps the earlier entry."""
+    inf = float("inf")
+    def key(item):
+        c = item[1]
+        return (-_passed(c), inf if c.cost_usd_per_session is None else c.cost_usd_per_session,
+                inf if c.latency_p50_s is None else c.latency_p50_s)
+    return min(candidates.items(), key=key)[0]
+
+
+def _setup_line(name: str, c) -> str:
+    n = c.n_scored if c.n_scored is not None else c.n_sessions
+    lo, hi = wilson_interval(c.accuracy, n)
+    latency = "unknown" if c.latency_p50_s is None else f"{c.latency_p50_s:.2f}"
+    return (f"  {name:<17} {_passed(c)}/{n} passed (95% interval {lo:.2f} to {hi:.2f}), "
+            f"cost {money(c.cost_usd_per_session)} / conversation, p50 latency {latency} s")
+
+
+def _why_selected(best, other) -> str:
+    """One sentence on which part of the rule separated the selected candidate from the other one."""
+    if _passed(best) != _passed(other):
+        return f"it passed more conversations ({_passed(best)} against {_passed(other)})"
+    if best.cost_usd_per_session != other.cost_usd_per_session:
+        return f"both passed {_passed(best)} and it had the lower cost per conversation"
+    if best.latency_p50_s != other.latency_p50_s:
+        return f"both passed {_passed(best)} at the same cost and it had the lower p50 latency"
+    return "the two are equal on passed conversations, cost and p50 latency, so the first one listed is kept"
+
+
+def _criteria_line(current, optimized) -> str | None:
+    shared = [k for k in current.criterion_pass_rates if k in optimized.criterion_pass_rates and k != "goal_success"]
+    if not shared:
+        return None
+    def count(c, k):
+        n = c.n_scored if c.n_scored is not None else c.n_sessions
+        return f"{round(c.criterion_pass_rates[k] * n)}/{n}"
+    return "Rubric checks passed (current prompt, optimized prompt): " + "; ".join(
+        f"{k} {count(current, k)}, {count(optimized, k)}" for k in shared) + "."
+
+
 def holdout_summary(holdout: dict, verdict: str, source_name: str, target_name: str) -> str:
-    """Section 10 text from the holdout numbers: today's setup versus the new model with the optimized
-    prompt, on accuracy, cost and p50 latency, then the selection tool's own verdict (a validation-set
-    result) and what a set this small can and cannot show."""
-    today, new = holdout["source_current"], holdout["target_locked"]
-    lines = [
-        f"On the holdout set, today's setup ({source_name}, current prompt) against {target_name} with the optimized prompt:",
+    """Section 10 text, generated from the saved holdout numbers: the candidates on the new model, which one
+    the selection rule picks and why, today's setup against the selected one (accuracy, cost, p50 latency),
+    the selection tool's own validation-set result, and a reminder about what a set this small can show."""
+    today, optimized = holdout["source_current"], holdout["target_locked"]
+    current = holdout.get("target_current")
+    lines = []
+    if current is not None:
+        label = {"current prompt": current, "optimized prompt": optimized}
+        best_name = pick_best(label)
+        selected = label[best_name]
+        other = optimized if selected is current else current
+        seed = "the prompt you start from" if selected is current else "a prompt written by the optimizer"
+        lines += [f"Candidates on {target_name}, scored on the holdout set:",
+                  _setup_line("current prompt", current), _setup_line("optimized prompt", optimized)]
+        criteria = _criteria_line(current, optimized)
+        if criteria:
+            lines.append(criteria)
+        lines.append(f"Best candidate: the {best_name} ({seed}), because {_why_selected(selected, other)}. "
+                     "The rule is most conversations passed, then lower cost, then lower p50 latency.")
+    else:
+        selected, best_name = optimized, "optimized prompt"
+    new = selected
+    lines += [
+        f"Today's setup ({source_name}, current prompt) against {target_name} with the {best_name}:",
         f"  accuracy        {_delta(today.accuracy, new.accuracy, '', 2, percent=False)}"
         f" ({_count(today)} -> {_count(new)} conversations passed)",
         f"  cost / convers. {_delta(today.cost_usd_per_session, new.cost_usd_per_session, '', 6)}",
         f"  latency p50 (s) {_delta(today.latency_p50_s, new.latency_p50_s, '', 2)}",
     ]
-    same = holdout.get("target_current")
-    if same is not None:     # the prompt's own effect: same model, only the prompt differs
+    if current is not None:     # the prompt's own effect: same model, only the prompt differs
         lines += [
             f"On {target_name} alone, current prompt against optimized prompt:",
-            f"  accuracy        {_delta(same.accuracy, new.accuracy, '', 2, percent=False)}"
-            f" ({_count(same)} -> {_count(new)} conversations passed)",
-            f"  cost / convers. {_delta(same.cost_usd_per_session, new.cost_usd_per_session, '', 6)}",
-            f"  latency p50 (s) {_delta(same.latency_p50_s, new.latency_p50_s, '', 2)}",
+            f"  accuracy        {_delta(current.accuracy, optimized.accuracy, '', 2, percent=False)}"
+            f" ({_count(current)} -> {_count(optimized)} conversations passed)",
+            f"  cost / convers. {_delta(current.cost_usd_per_session, optimized.cost_usd_per_session, '', 6)}",
+            f"  latency p50 (s) {_delta(current.latency_p50_s, optimized.latency_p50_s, '', 2)}",
         ]
-    lines.append(f"The selection tool's own verdict (validation set): {verdict}")
+    lines.append(f"The selection tool's own result (validation set): {verdict}")
     n = new.n_sessions
     if n:
         lo, hi = wilson_interval(new.accuracy, n)
         lo0, hi0 = wilson_interval(today.accuracy, today.n_sessions or n)
         overlap = "overlap" if max(lo, lo0) <= min(hi, hi0) else "do not overlap"
         lines.append(f"With {n} conversations in the set, one conversation moves accuracy by {1 / n:.2f}. The 95% "
-                     f"intervals ({lo0:.2f} to {hi0:.2f} today, {lo:.2f} to {hi:.2f} optimized) {overlap}, "
-                     "so treat a gap this size as a signal to confirm on a larger set, not as proof.")
-    unscored = [(name, r.n_sessions - r.n_scored) for name, r in (("today", today), ("optimized", new))
+                     f"intervals ({lo0:.2f} to {hi0:.2f} today, {lo:.2f} to {hi:.2f} for the {best_name}) {overlap}. "
+                     "On a set this size, a difference of one or two conversations is within noise. "
+                     "For a real decision, run these steps on your own data and test questions.")
+    unscored = [(name, r.n_sessions - r.n_scored) for name, r in (("today", today), ("selected", new))
                 if r.n_scored is not None and r.n_scored < r.n_sessions]
     if unscored:
         lines.append("Not every conversation could be scored: " + ", ".join(f"{k} {v}" for k, v in unscored) + " unscored.")

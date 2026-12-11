@@ -7,7 +7,7 @@ workload to it:
 
 1. **Does the upgrade hold or improve quality?** Running your existing prompt on the new
    model is not enough — it tells you nothing you can defend. You need to *score* the prompt
-   on both models, on your own gold-standard data, and see the new model match or beat the
+   on both models, on your own gold-standard data, and compare the new model with the
    old one on accuracy (and ideally on latency and cost too).
 2. **Is the old prompt even the right prompt for the new model?** A prompt tuned for one
    model is rarely optimal for another. The real gain from an upgrade often comes from
@@ -212,7 +212,7 @@ Up to `mc.RUN.max_concurrent_sessions` conversations run in parallel.
  4. Score     : the fixed judge returns goal success + per-criterion pass/fail + reasoning;
                 the notebook also records latency and cost per candidate
  5. Pick      : the round's best = highest accuracy on the validation set, then lowest
-                cost; it becomes the new incumbent if it beats the current one. Only
+                cost; it becomes the new incumbent if it is ahead of the current one. Only
                 development failures go back to the optimizer
  6. Check     : if the improvement on the validation set is below a threshold for
                 `patience` generations in a row (default 1) → stop
@@ -244,7 +244,7 @@ final bookings) and makes four pass/fail checks:
 | Check | What it asks | Used for |
 |---|---|---|
 | `goal_success` | Did the conversation meet the scenario's `expected_assertion` (its pass rule)? | The headline accuracy |
-| `F1_no_invented_flights`, `F6_no_off_topic`, `F7_date_format` | The same three rubric questions for every conversation | Per-criterion pass rates |
+| `F1_no_invented_flights`, `F6_no_off_topic`, `F7_date_format` | The same three rubric questions for every conversation. F1 asks whether the assistant stated a flight number, time, price or availability that did not come from a tool result or the user; a conversation that needed no flight search passes | Per-criterion pass rates |
 
 Every failed check comes with the judge's reasoning. On the development set, that reasoning is
 the optimizer's feedback.
@@ -282,8 +282,8 @@ cost are measured across the whole conversation, not a single call.
   `python scripts/run_optimization.py holdout` (add `--smoke` for 2 scenarios on the locked prompt only).
 - **Small sets.** The development and validation sets have 10 conversations, so one conversation moves
   accuracy by 0.1; the holdout has 30, so one moves it by 0.03. The notebook prints a 95% interval next to
-  the holdout numbers. Thirty hand-written scenarios, each run once, cannot show that a prompt generalizes
-  to real traffic. Use the numbers to learn the method; use more scenarios per set for a real decision.
+  the holdout numbers. Thirty hand-written scenarios, each run once, describe those scenarios and those runs. Use the numbers to learn the method; for a real decision, run it on your own data
+  and test questions, with more scenarios per set.
 - **Gold-set check.** `python scripts/validate_gold_sets.py` checks the gold files' keys, that scenario names
   are unique across sets, that every `expected_assertion` is filled in, and lists pairs of scenarios in
   different sets that are nearly the same text once digits and capitalised place names are removed (a
@@ -377,8 +377,12 @@ commits fixtures), this module ships a **small runnable default**:
 > given development failures only (the code reads no other set; the saved climb predates the per-round record
 > `optimizer_provenance`, so the saved files do not show it). On the 30-scenario holdout (one run each, 95% Wilson
 > interval): GPT-5.6 Luna with the current prompt 22/30 (0.56 to 0.86); GPT-6 Luna with the current prompt 28/30
-> (0.79 to 0.98); GPT-6 Luna with the optimized prompt 28/30 (0.79 to 0.98). The optimized prompt did not beat the
-> current prompt on GPT-6 Luna: same accuracy, about 61% higher cost per conversation and 38% higher p50 latency.
+> (0.79 to 0.98); GPT-6 Luna with the optimized prompt 28/30 (0.79 to 0.98), at about 61% higher cost per
+> conversation and 38% higher p50 latency than the current prompt on GPT-6 Luna. After the optimization exercise
+> you pick the best candidate; the notebook prints that pick, generated from the saved numbers (most
+> conversations passed, then lower cost, then lower p50 latency). For these saved numbers the best candidate is the
+> current prompt. The saved holdout was judged with the F1 wording used before the 10 Dec 2026 rewrite of that
+> criterion; a new run refreshes it.
 > To refresh, run `scripts/run_optimization.py all --config default` and copy its output here. A live run
 > writes to `data/live_run/` and never overwrites `data/committed_run/`.
 
