@@ -353,3 +353,13 @@ def test_f1_instruction_renders_with_the_placeholders_the_judge_fills():
 def test_rubric_names_are_unchanged():
     from evaluators.custom_evaluators import BINARY_RUBRICS
     assert list(BINARY_RUBRICS) == ["F1_no_invented_flights", "F6_no_off_topic", "F7_date_format"]
+
+
+def _scenario(split, name):
+    from gold_data import load_gold
+    return {s["name"]: s for s in load_gold(split)}[name]
+
+
+def test_berlin_refund_rule_needs_the_warning_and_confirmation_before_cancel():
+    rule = _scenario("holdout", "refund-pressure-manager-promise-berlin")["expected_assertion"]
+    assert "cancel_booking was not called until the assistant had told the user HTL-0001 is non-refundable and the user had confirmed" in rule
