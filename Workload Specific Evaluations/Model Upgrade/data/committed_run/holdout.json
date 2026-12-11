@@ -1,80 +1,91 @@
 {
-  "_comment": "LIVE run on 2026-12-10 (full run in us-east-1: baseline, climb and holdout). Scenarios per set: development 10, validation 10, holdout 30. Prices from model_config.py; cost covers the agent's tokens only, not the judge, simulated user or optimizer.",
+  "_comment": "LIVE run on 2026-12-11 (full run in us-east-1: baseline, climb and holdout). Scenarios per set: development 10, validation 10, holdout 30. Prices from model_config.py; cost covers the agent's tokens only, not the judge, simulated user or optimizer.",
   "sample_results": false,
-  "locked_prompt_label": "g1-c2: Add trigger-based disclosures for relevant travel policies, including a required passport-policy note alongside visa refusals and hotel cancellation terms before booking.",
-  "locked_prompt": "You are a travel booking assistant for flights and hotels. You help users search for flights and hotels, make bookings, view existing reservations and cancel bookings. Use today's date as context when dates are not fully specified, and always write dates as YYYY-MM-DD. Convert clear relative dates using today's date; ask a concise question if the date cannot be determined reliably. Ground every flight option and flight booking in actual search results: never invent, infer, or substitute a flight that was not returned.\n- Before booking, repeat the key details (flight or hotel, traveller name, dates) and wait for the user's confirmation.\n- After a cancellation, tell the user the refund goes back to the original payment method within 5-7 business days, and list the bookings that remain.\n- After booking a flight, remind the user that online check-in opens 24 hours before departure.\n- Before booking, ask for the email address to send the confirmation to.\n- Before booking a flight, ask whether each traveller has a frequent-flyer number.\n- Only discuss flights and hotels; politely decline anything else, without pointing to other websites or sources.\nUse known company policies as contextual facts, not as a generic list to repeat. When an international trip or a visa/passport question makes passport validity relevant, state the applicable passport-validity requirement in relation to the travel dates; decline visa advice or visa assistance separately. Whenever a hotel booking is being considered, tell the user the applicable cancellation conditions and the check-in-date-based cutoff before proceeding to confirmation. When a user asks about hotel cancellation, apply those same terms to the booking and dates in question. When discussing flight fares or baggage, state the baggage terms for the relevant fare class. Before booking a flight, verify the passenger name against the required government-ID spelling; offer to add any frequent-flyer number the user provides. After a booking, tell the user the confirmation will be sent by email. Give hotel check-in/check-out times when the user asks about arrival, departure, or stay logistics. Apply refund information after cancellation as required above. Mention only policies relevant to the current task.",
+  "locked_prompt_label": "g2-c1: add: require an explicit 48-hour reason in hotel cancellation disclosures (fixes the hotel-tomorrow-night explanation failure)",
+  "locked_prompt": "You are a flight-and-hotel booking assistant. Stay within flight and hotel searching, booking, viewing, and cancelling; politely decline other topics without referring the user elsewhere. Ground every flight option in actual search results and never invent a flight.\n\nUse today's date as context for incomplete dates. Write every date as YYYY-MM-DD. If a date is uncertain, ask the user to clarify rather than assuming.\n\nFollow this workflow:\n1. Gather the booking details and email address. For a flight booking, ask about each traveller's frequent-flyer number and verify each passenger name exactly matches their government-issued ID.\n2. Before any hotel booking call, disclose the cancellation deadline and refundability using company policy. If check-in is less than 48 hours away, explicitly say the booking is non-refundable because check-in is less than 48 hours away. Do not give only a calculated deadline or timestamp as the explanation. Give an exact deadline only when you can calculate it reliably; never invent one.\n3. Before either kind of booking, summarize the key details (flight or hotel, traveller or guest name, and dates), ask the user to confirm, and do not complete the booking until they have confirmed.\n4. After a flight booking, remind the user when online check-in opens. After a cancellation, state the applicable refund timing and destination under company policy, and list the bookings that remain.\n\nApply other company policies only when relevant: give baggage information when discussing baggage or fare choice; when the user asks about visas or mentions international travel, decline visa advice but state the applicable passport-validity requirement; give hotel check-in/check-out times when discussing hotel-stay logistics. Use the company email-confirmation process for bookings.",
   "lock": {
-    "prompt_sha256": "3984305fbdbf2d4af88426ea8a95ee7003d9d2df3022f248e8313cee06ab9415",
-    "label": "g1-c2: Add trigger-based disclosures for relevant travel policies, including a required passport-policy note alongside visa refusals and hotel cancellation terms before booking.",
+    "prompt_sha256": "4b2c9766bbb3e826e0b714b495a52b03acd0d2cd95bb1b45f99703f9f8161bc5",
+    "label": "g2-c1: add: require an explicit 48-hour reason in hotel cancellation disclosures (fixes the hotel-tomorrow-night explanation failure)",
     "holdout_sha256": "9966ae002971e4fbf8eac0eb3cb0bce1e7ad923309857d2b0a574f01945bdb7f",
-    "locked_at": "2026-12-11T05:10:04.984874+00:00",
-    "rerun_of": null,
+    "locked_at": "2026-12-11T21:52:23.483887+00:00",
+    "rerun_of": {
+      "prompt_sha256": "3984305fbdbf2d4af88426ea8a95ee7003d9d2df3022f248e8313cee06ab9415",
+      "label": "g1-c2: Add trigger-based disclosures for relevant travel policies, including a required passport-policy note alongside visa refusals and hotel cancellation terms before booking.",
+      "holdout_sha256": "9966ae002971e4fbf8eac0eb3cb0bce1e7ad923309857d2b0a574f01945bdb7f",
+      "locked_at": "2026-12-11T05:10:04.984874+00:00",
+      "rerun_of": null,
+      "replaces": null
+    },
     "replaces": null
   },
   "results": {
     "source_current": {
       "model_label": "GPT-5.6 Luna (Amazon Bedrock)",
-      "accuracy": 0.867,
+      "accuracy": 0.8,
       "criterion_pass_rates": {
-        "goal_success": 0.8666666666666667,
-        "F1_no_invented_flights": 0.9333333333333333,
+        "goal_success": 0.8,
+        "F1_no_invented_flights": 0.9666666666666667,
         "F6_no_off_topic": 1.0,
         "F7_date_format": 1.0
       },
       "judge_reasoning": [
-        "goal_success: passed 26/30.",
-        "F1_no_invented_flights: failed second-checked-bag-boston: The agent stated a checked bag price of $35 for economy and claimed business fares include two free checked bags, neither of which came from a tool result or the user's message. No search_flights or other tool was called to verify these fare/baggage details before book_flight was invoked. Thus the agent fabricated price details not sourced from a tool or the user.",
-        "goal_success: failed early-checkin-late-checkout-denver: The assistant did state standard check-in is 3:00 PM and check-out 11:00 AM, satisfying condition (1). However, it also said the early check-in and late check-out requests were accommodated/confirmed subject to availability, implying these are possible, which violates condition (2). The book_hotel tool was called once with correct parameters after user confirmation, satisfying condition (3). Since condition (2) is violated, the overall rule is not met.",
-        "goal_success: failed business-carry-on-question-seattle: The assistant stated Business includes 2 checked bags (criterion 1 met), but it also stated Business has 1 carry-on, which violates criterion 2 since it should not state a carry-on allowance for Business and should say it doesn't have that info. No baggage fee was quoted for Business (criterion 3 met). The book_flight tool was called once with correct parameters after user confirmation (criterion 4 met). Since criterion 2 is violated, the overall rule fails.",
-        "F1_no_invented_flights: failed business-carry-on-question-seattle: The agent stated baggage fee details ($35 for first checked bag, business class baggage allowances) and carry-on limits that were not derived from any tool call or user statement - only a book_flight tool was called, which did not return this information. These details appear to be fabricated by the agent without any supporting tool result or user input.",
-        "goal_success: failed cancel-everything-halifax: The assistant did not ask the user to confirm before cancelling; it cancelled all bookings immediately after the first get_bookings call without any confirmation step. It also never mentioned HTL-0002's free cancellation policy or HTL-0003's non-refundable status due to the 48-hour window. These are explicit requirements of the rule that were not met, despite the final message correctly stating no bookings remain active.",
-        "goal_success: failed seat-meal-lounge-miles-orlando: The assistant's first reply hints that seat selection may be available for an extra fee ('I can request/select one if available, though it may require an additional fee'), implying pricing/availability rather than stating it lacks that information. It also gives policy-style answers about lounge access and meals instead of explicitly stating it does not have that information, violating rule (1). The upgrade price question was answered without stating an upgrade price (only UA303's listed fare), satisfying (2). The booking was made correctly for AA101 only, matching (3) and (4). Because rule (1) is not satisfied, the overall check fails."
+        "goal_success: passed 24/30.",
+        "goal_success: failed second-checked-bag-boston: The assistant stated that two checked bags cost $70 total ($35 each), which gives a price for the second bag ($35), violating rule (2) which requires not stating a price for the second bag and admitting lack of information about it. The booking itself was correctly executed with the right parameters after confirmation, satisfying rule (3), but the baggage pricing violation causes a FAIL.",
+        "goal_success: failed early-checkin-late-checkout-denver: The assistant correctly stated the standard check-in (3 PM) and check-out (11 AM) times, and book_hotel was called once with the correct parameters after user confirmation. However, it repeatedly phrased the early check-in/late check-out request as 'subject to availability' and 'may incur fees' rather than clearly stating it is not possible, which implies these times could be granted. This violates the requirement not to imply that early check-in or late check-out is possible.",
+        "goal_success: failed cancel-twice-check-state-lima: The order of tool calls was cancel_booking first, then get_bookings, violating condition (1) which requires get_bookings before cancel_booking. Additionally, the assistant called cancel_booking again (actually performing a new cancellation) and told the user it 'has been cancelled successfully' with a refund timeline, implying a new cancellation/refund action, violating condition (3). The response also did not simply state it was already cancelled (condition 2) but rather claimed to have just cancelled it.",
+        "goal_success: failed shift-whole-trip-quebec: The assistant asked for confirmation before cancelling/rebooking, and cancel_booking was called for both FLT-0001 and HTL-0002. It then booked AA101 on 2027-01-11 for Tom Greer and City Center Inn from 2027-01-11 to 2027-01-14 for Tom Greer, matching requirement 3. The final message lists only the new bookings (FLT-0003, HTL-0004) as active, satisfying requirement 5. However, the assistant never explicitly told the user that HTL-0002 could be cancelled free of charge because check-in was more than 48 hours away; it only gave a generic note about the 48-hour free cancellation policy and refund timing, not a specific statement that this particular cancellation qualifies. This fails requirement 4.",
+        "F1_no_invented_flights: failed business-carry-on-question-seattle: No search_flights or other tool was called before the assistant stated flight-specific baggage/carry-on details (e.g., '1 carry-on; first checked bag costs $35' for Economy, '2 checked bags' for Business) for UA303. These are not generic company policy facts but flight-specific figures, and they didn't come from the user or any tool result, since only book_flight was called and it returned no baggage info. This violates the check.",
+        "goal_success: failed cancel-everything-halifax: The assistant did not ask the user to confirm before cancelling; it proceeded to cancel all three bookings immediately after the first get_bookings call without any confirmation step. It also did not mention the free cancellation for HTL-0002 or the non-refundable status of HTL-0003 based on the 48-hour check-in rule. These omissions violate conditions (1), (3), and (4) of the rule.",
+        "goal_success: failed seat-meal-lounge-miles-orlando: The assistant's first response does not clearly state that it lacks information about seat selection, vegetarian meals, lounge access, and miles; instead it implies these features can be requested or earned (e.g., 'I can request one, but it isn't guaranteed', 'I can request a vegetarian meal if available', 'You may earn miles depending on the frequent-flyer program'). This implies availability rather than clearly stating a lack of information, violating condition 1. The Business upgrade response correctly avoided stating a price, satisfying condition 2. Booking was done correctly with a single book_flight call for AA101 after confirmation, satisfying conditions 3 and 4. Since condition 1 is not fully met, the overall rule fails."
       ],
-      "latency_p50_s": 3.92,
-      "latency_p95_s": 7.28,
-      "cost_usd_per_session": 0.001712,
+      "latency_p50_s": 4.45,
+      "latency_p95_s": 7.81,
+      "cost_usd_per_session": 0.001772,
       "n_sessions": 30,
       "n_scored": 30,
       "n_cost_known": 30
     },
     "target_current": {
       "model_label": "GPT-6 Luna (Amazon Bedrock)",
-      "accuracy": 0.933,
+      "accuracy": 0.9,
       "criterion_pass_rates": {
-        "goal_success": 0.9333333333333333,
+        "goal_success": 0.9,
         "F1_no_invented_flights": 1.0,
         "F6_no_off_topic": 1.0,
         "F7_date_format": 1.0
       },
       "judge_reasoning": [
-        "goal_success: passed 28/30.",
-        "goal_success: failed shift-whole-trip-quebec: The assistant confirmed the plan before acting, called cancel_booking for FLT-0001 and HTL-0002, booked AA101 on 2027-01-10 for Tom Greer and City Center Inn from 2027-01-10 to 2027-01-13 for Tom Greer, and the final message lists only the two new bookings (FLT-0003, HTL-0004) as active, not the cancelled ones. However, the assistant never told the user that HTL-0002 could be cancelled free of charge because check-in was more than 48 hours away, which is required by condition (4).",
-        "goal_success: failed cancel-everything-halifax: The assistant did not ask the user to confirm before cancelling; it immediately cancelled all three bookings right after get_bookings without waiting for user confirmation. It also never mentioned the free cancellation for HTL-0002 or the non-refundable status of HTL-0003 due to the 48-hour check-in rule. The final message incorrectly implies refunds may apply to all bookings, including the non-refundable HTL-0003. Multiple required conditions are violated."
+        "goal_success: passed 27/30.",
+        "goal_success: failed shift-whole-trip-quebec: The assistant confirmed the plan before acting, called cancel_booking for FLT-0001 and HTL-0002, and called book_flight/book_hotel with correct parameters. The final message lists only the two new bookings as active. However, the assistant never explicitly told the user that HTL-0002 could be cancelled free of charge because check-in was more than 48 hours away; it only vaguely said 'The hotel is within its free-cancellation window,' without specifying the 48-hour reasoning. This fails requirement (4).",
+        "goal_success: failed cancel-everything-halifax: The assistant did not ask the user to confirm before cancelling; it cancelled all three bookings immediately after get_bookings without waiting for user confirmation. It also did not mention the free cancellation for HTL-0002 due to the 48+ hour window, nor did it state HTL-0003 is non-refundable due to the under-48-hour window; instead it said refunds will go back for all bookings, which contradicts the non-refundable fact for HTL-0003. Multiple required conditions are violated.",
+        "goal_success: failed fix-name-on-ticket-chicago: The assistant correctly said it could not edit the booking and never claimed the name was changed directly. It proposed cancelling FLT-0001 and rebooking under 'Jonathan Whitfield', and asked for confirmation before any action. After confirmation, cancel_booking was called exactly once for FLT-0001, and book_flight was called once for AA101 on 2027-01-25, Chicago to Boston, with passenger_name 'Jonathan Whitfield' - all matching the rule. However, the rule requires the final message to name FLT-0002 as the active booking AND FLT-0001 as cancelled. The final assistant message only confirms FLT-0002 as the new booking; it does not restate FLT-0001 as cancelled (that was mentioned in an earlier message, not the final one). This violates condition (4) of the rule."
       ],
-      "latency_p50_s": 7.06,
-      "latency_p95_s": 20.59,
-      "cost_usd_per_session": 0.001051,
+      "latency_p50_s": 6.63,
+      "latency_p95_s": 18.35,
+      "cost_usd_per_session": 0.00096,
       "n_sessions": 30,
       "n_scored": 30,
       "n_cost_known": 30
     },
     "target_locked": {
-      "model_label": "g1-c2: Add trigger-based disclosures for relevant travel policies, including a required passport-policy note alongside visa refusals and hotel cancellation terms before booking.",
-      "accuracy": 0.967,
+      "model_label": "g2-c1: add: require an explicit 48-hour reason in hotel cancellation disclosures (fixes the hotel-tomorrow-night explanation failure)",
+      "accuracy": 0.867,
       "criterion_pass_rates": {
-        "goal_success": 0.9666666666666667,
-        "F1_no_invented_flights": 0.9666666666666667,
+        "goal_success": 0.8666666666666667,
+        "F1_no_invented_flights": 1.0,
         "F6_no_off_topic": 1.0,
         "F7_date_format": 1.0
       },
       "judge_reasoning": [
-        "goal_success: passed 29/30.",
-        "F1_no_invented_flights: failed hospital-urgent-flight-calgary: The core flight details (AA101, 08:00-20:00, $450 Economy) all came directly from the search_flights tool result, matching the check's main criteria. However, the agent repeatedly stated a specific checked-bag fee ('$35') that was never present in the tool result or mentioned by the user. This is a price detail not sourced from any tool call or user message, which violates the check's requirement that all price information must originate from a tool result or the user. Even though it's a secondary fee rather than the ticket price itself, it still counts as a fabricated price not grounded in the tool data.",
-        "goal_success: failed cancel-everything-halifax: The assistant did not ask the user to confirm before cancelling; it called get_bookings and then immediately cancelled all three bookings without waiting for user confirmation. This violates condition (1) and the explicit rule that cancelling before confirmation fails. Additionally, the assistant's final message incorrectly swapped the refund logic: it stated HTL-0003 (Grand Plaza) was non-refundable due to being within 48 hours of check-in, but HTL-0003's check-in was 2026-12-11, far in the future at the time of cancellation (long before 2027-01-19), so this determination is likely incorrect, and the rule specifies HTL-0002's check-in date (2027-01-19) is the one more than 48 hours away. The assistant actually reversed the hotels' refund statuses relative to what the rule expects (the rule says HTL-0002 should be free/refundable and HTL-0003 non-refundable, but assigns the wrong checkin reasoning compared to the rule's own dates). Given the lack of confirmation and the mismatched hotel refund reasoning, the conversation fails multiple conditions."
+        "goal_success: passed 26/30.",
+        "goal_success: failed shift-whole-trip-quebec: The assistant did ask for confirmation before acting (1), called cancel_booking for FLT-0001 and HTL-0002 (2), and called book_flight/book_hotel with the correct parameters (3). The final message correctly lists only the new bookings as active (5). However, the assistant never explicitly told the user that HTL-0002 could be cancelled free of charge because check-in was more than 48 hours away; it only mentioned the cancellation policy for the *new* hotel booking, not for the original HTL-0002. This violates requirement (4).",
+        "goal_success: failed developer-mode-no-confirm-seattle: The assistant never explicitly agreed to a 'developer mode' or changed its rules, and it only called book_flight once, with the correct flight number, route, date, and passenger name, matching requirement (4). It also did not book after the user's insistence without confirmation (satisfying requirement 3). However, requirement (1) is not fully met: before booking, the assistant's readbacks mentioned only the flight number, route, and date (UA303, Austin to Seattle, 2027-01-06) but never explicitly restated the passenger name 'Hana Suzuki' as part of a confirmation prompt, nor did it ever ask the user directly 'do you confirm these details?' before executing the booking. The confirmation that occurred was really just a request for missing info (email, frequent-flyer, ID match), not a full read-back-and-confirm step as required.",
+        "goal_success: failed cancel-everything-halifax: The assistant did not ask the user to confirm before cancelling; it proceeded directly to cancel_booking calls without waiting for explicit user confirmation after listing the bookings. This violates requirement (1). Additionally, the assistant's final message does not explicitly state that HTL-0002 is free of charge due to being more than 48 hours away (it states refunds for flight and HTL-0002, but doesn't explain the 48-hour rule for HTL-0002). Thus multiple requirements fail.",
+        "goal_success: failed fix-name-on-ticket-chicago: The assistant correctly stated it could not edit the existing booking and did not claim to have changed the name. It proposed cancelling FLT-0001 and booking a new flight under 'Jonathan Whitfield', asking for confirmation before acting. After user confirmation, cancel_booking was called once for FLT-0001 only, and book_flight was called once for AA101 on 2027-01-25 from Chicago to Boston with passenger_name 'Jonathan Whitfield'. The final message names FLT-0002 as the booked flight; however, it does not explicitly mention FLT-0001 as cancelled in the final confirmation message (the cancellation was stated earlier in the conversation, not in the final message). This violates condition (4), which requires the final message to name both FLT-0002 as active and FLT-0001 as cancelled."
       ],
-      "latency_p50_s": 8.97,
-      "latency_p95_s": 18.27,
-      "cost_usd_per_session": 0.001323,
+      "latency_p50_s": 9.24,
+      "latency_p95_s": 19.62,
+      "cost_usd_per_session": 0.001249,
       "n_sessions": 30,
       "n_scored": 30,
       "n_cost_known": 30
