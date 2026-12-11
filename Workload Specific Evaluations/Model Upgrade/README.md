@@ -369,20 +369,18 @@ commits fixtures), this module ships a **small runnable default**:
 - saved results under `data/committed_run/` (`baseline.json`, `generations.json`,
   `holdout.json`), so the notebook renders the complete story without an expensive run
 
-> **The saved results are from real live runs** (us-east-1). The baseline and the climb (`baseline.json`,
-> `generations.json`) are from 1 Dec 2026 with 10 scenarios per set. `holdout.json` was rerun on 10 Dec 2026
-> on the new 30-scenario holdout, with the prompt locked on 1 Dec (the optimizer was not rerun). Models:
-> GPT-5.6 Luna → GPT-6 Luna, Claude Sonnet 5 as judge, Claude Haiku 4.5 as the simulated user.
-> Each round's best was picked by highest accuracy on the validation set, then lowest cost. The optimizer is
-> given development failures only (the code reads no other set; the saved climb predates the per-round record
-> `optimizer_provenance`, so the saved files do not show it). On the 30-scenario holdout (one run each, 95% Wilson
-> interval): GPT-5.6 Luna with the current prompt 22/30 (0.56 to 0.86); GPT-6 Luna with the current prompt 28/30
-> (0.79 to 0.98); GPT-6 Luna with the optimized prompt 28/30 (0.79 to 0.98), at about 61% higher cost per
-> conversation and 38% higher p50 latency than the current prompt on GPT-6 Luna. After the optimization exercise
-> you pick the best candidate; the notebook prints that pick, generated from the saved numbers (most
-> conversations passed, then lower cost, then lower p50 latency). For these saved numbers the best candidate is the
-> current prompt. The saved holdout was judged with the F1 wording used before the 10 Dec 2026 rewrite of that
-> criterion; a new run refreshes it.
+> **The saved results are from one real live run** (us-east-1, 10 Dec 2026: baseline, climb and holdout, with 10
+> development, 10 validation and 30 holdout scenarios). Models: GPT-5.6 Luna → GPT-6 Luna, Claude Sonnet 5 as
+> judge, Claude Haiku 4.5 as the simulated user. Each round's best was picked by highest accuracy on the validation
+> set, then lowest cost. The optimizer is given development failures only: the scenario ids and failure texts it was
+> shown each round are saved in `generations.json` (`optimizer_provenance`), and the run stops if any of that text
+> names a validation or holdout scenario. On the 30-scenario holdout (one run each, 95% Wilson interval): GPT-5.6
+> Luna with the current prompt 26/30 (0.70 to 0.95); GPT-6 Luna with the current prompt 28/30 (0.79 to 0.98);
+> GPT-6 Luna with the optimized prompt 29/30 (0.83 to 0.99), at about 26% higher cost per conversation and 27%
+> higher p50 latency than the current prompt on GPT-6 Luna. After the optimization exercise you pick the best
+> candidate; the notebook prints that pick, generated from the saved numbers (most conversations passed, then lower
+> cost, then lower p50 latency). For these saved numbers the best candidate is the optimized prompt (29 passed
+> against 28). A difference of one or two conversations is within noise on a set this size.
 > To refresh, run `scripts/run_optimization.py all --config default` and copy its output here. A live run
 > writes to `data/live_run/` and never overwrites `data/committed_run/`.
 
