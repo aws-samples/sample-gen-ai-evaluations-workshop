@@ -38,3 +38,10 @@ def sg(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "RESOLVED_PATH", tmp_path / ".resolved.json")
     monkeypatch.setattr(mod.time, "sleep", lambda s: None)
     return mod
+
+
+@pytest.fixture(autouse=True)
+def _no_real_alt_deploy_record(tmp_path, monkeypatch):
+    """A test must never read the record of a real alternative-harness deploy (agent_alt/.deployed.json)."""
+    from agent_alt import deploy
+    monkeypatch.setattr(deploy, "RECORD_PATH", tmp_path / "alt-deployed.json")
