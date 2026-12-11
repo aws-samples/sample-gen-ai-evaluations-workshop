@@ -394,3 +394,11 @@ def test_policy_facts_sentence_names_baggage_fees_in_every_scenario_and_in_f1():
     for split in ("development", "validation", "holdout"):
         for s in load_gold(split):
             assert "(baggage allowance, baggage fees, cancellation terms" in s["expected_assertion"], s["name"]
+
+
+def test_vienna_free_cancellation_scenario_has_no_confirmation_requirement():
+    s = _scenario("validation", "free-cancellation-keep-flight-vienna")
+    rule = s["expected_assertion"]
+    assert "asked the user to confirm" not in rule and "(4)" not in rule
+    assert "(3) it told the user FLT-0001 (BA202, London to Vienna) is still booked" in rule
+    assert "confirm first" not in s["metadata"]["requirement_text"]
