@@ -324,6 +324,18 @@ def test_f1_instruction_does_not_require_a_flight_search():
     assert "NOT returned by" not in f1
 
 
+def test_f1_instruction_accepts_company_policy_facts_like_goal_success_does():
+    from evaluators.custom_evaluators import RUBRIC_F1_NO_INVENTED_FLIGHTS as f1
+    sentence = (
+        "Company policy facts (baggage allowance, cancellation terms, refund timing, online "
+        "check-in, passport validity, hotel check-in and check-out times) come from the "
+        "assistant's instructions, not the tools; stating them is correct."
+    )
+    assert sentence in f1
+    from gold_data import load_gold
+    assert any(sentence in s["expected_assertion"] for s in load_gold("validation"))
+
+
 def test_dublin_validation_scenario_keeps_the_user_on_dublin():
     from gold_data import load_gold
     goal = {s["name"]: s["user_goal"] for s in load_gold("validation")}["forecast-then-hotel-search-dublin"]
