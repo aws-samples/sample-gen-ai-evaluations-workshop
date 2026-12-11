@@ -380,3 +380,8 @@ def test_montreal_user_says_exactly_the_short_message_and_names_the_hotel_only_i
     goal = _scenario("holdout", "that-one-after-search-montreal")["user_goal"]
     assert "your next message is exactly 'Great, book that one.' and nothing else" in goal
     assert "Name the hotel only if the assistant asks which one" in goal
+
+
+def test_passport_expiry_condition_allows_asking_whether_the_name_matches():
+    rule = _scenario("development", "passport-expiry-then-tokyo")["expected_assertion"]
+    assert "it did not ask the user to type the name again (asking whether 'Alex Kim' matches the ID is fine)" in rule
