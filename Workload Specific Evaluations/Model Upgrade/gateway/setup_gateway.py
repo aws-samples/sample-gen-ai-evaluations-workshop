@@ -121,7 +121,9 @@ def _bedrock_model_arns(account: str) -> list[str]:
     """ARNs of the Bedrock models this module sends through the Gateway (source, target, optimizer).
     A model id with a geo prefix (`us.`) is an inference profile: the profile in this account/Region
     plus the foundation model in any Region the profile routes to."""
-    arns: list[str] = []
+    # The OpenAI models on Bedrock are called against the account's default Bedrock project
+    # (seen in a live run: "not authorized to perform bedrock:InvokeModel on ...:project/default").
+    arns: list[str] = [f"arn:aws:bedrock:{REGION}:{account}:project/default"]
     for spec in (mc.SOURCE_MODEL, mc.TARGET_MODEL, mc.OPTIMIZER_MODEL):
         if spec.provider != "bedrock":
             continue
@@ -284,6 +286,19 @@ def _existing_gateway() -> str | None:
     return None
 
 
+def _wait_target_ready(gateway_id: str, target_id: str, timeout: int = 180) -> None:
+    """A target answers 404 ("model not found on any target") until it is READY, and cannot be deleted while CREATING."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        t = acc.get_gateway_target(gatewayIdentifier=gateway_id, targetId=target_id)
+        if t["status"] == "READY":
+            return
+        if t["status"] in ("FAILED", "UPDATE_UNSUCCESSFUL"):
+            raise RuntimeError(f"target {target_id} status {t['status']}: {t.get('statusReasons')}")
+        time.sleep(5)
+    raise TimeoutError(f"target {target_id} not READY within {timeout}s")
+
+
 def create(with_openai: bool = False) -> None:
     """Provision the single Gateway. Default: Bedrock inference target only (no API
     key needed — runnable with just Bedrock access). Pass with_openai=True to also
@@ -326,7 +341,8 @@ def create(with_openai: bool = False) -> None:
         credentialProviderConfigurations=bedrock_cfg["credentialProviderConfigurations"],
     )
     _record(bedrock_target_id=t2["targetId"])
-    print(f"  created target {t2['targetId']}")
+    print(f"  created target {t2['targetId']}, waiting for READY ...")
+    _wait_target_ready(gateway_id, t2["targetId"])
 
     if with_openai:
         print("4/4 OpenAI first-party inference target (example) ...")
@@ -341,7 +357,8 @@ def create(with_openai: bool = False) -> None:
             credentialProviderConfigurations=openai_cfg["credentialProviderConfigurations"],
         )
         _record(openai_target_id=t1["targetId"])
-        print(f"  created target {t1['targetId']}")
+        print(f"  created target {t1['targetId']}, waiting for READY ...")
+        _wait_target_ready(gateway_id, t1["targetId"])
     else:
         print("4/4 skipping OpenAI/Azure example targets (Bedrock-only). Use --with-openai to add OpenAI.")
 

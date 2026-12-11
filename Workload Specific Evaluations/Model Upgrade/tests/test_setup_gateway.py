@@ -157,6 +157,8 @@ def test_policies_are_scoped(sg):
     invoke = [s for s in sg._bedrock_policy(account)["Statement"] if s["Sid"] == "BedrockInvoke"][0]
     assert "*" not in invoke["Resource"]
     assert any("us.openai.gpt-6-luna" in arn for arn in invoke["Resource"])
+    # found in a live run: the OpenAI models on Bedrock are invoked against the default project
+    assert f"arn:aws:bedrock:{sg.REGION}:{account}:project/default" in invoke["Resource"]
     for statement in sg._api_key_policy(account)["Statement"]:
         assert "*" != statement["Resource"] and account in "".join(statement["Resource"])
 
@@ -222,3 +224,13 @@ def test_unrelated_provider_error_is_raised(sg, monkeypatch):
     with pytest.raises(Exception) as info:
         sg._ensure_openai_key_provider("test-key-value")
     assert "AccessDenied" in str(info.value)
+
+
+def test_create_waits_for_the_target_to_be_ready(sg, monkeypatch):
+    acc, _ = fakes(sg, monkeypatch)
+    acc.get_gateway_target.side_effect = [{"status": "CREATING"}, {"status": "READY"}]
+    sg._wait_target_ready("gw", "t")
+    assert acc.get_gateway_target.call_count == 2
+    acc.get_gateway_target.side_effect = [{"status": "FAILED", "statusReasons": ["x"]}]
+    with pytest.raises(RuntimeError, match="FAILED"):
+        sg._wait_target_ready("gw", "t")
