@@ -175,6 +175,9 @@ OPTIMIZER_MODEL = ModelSpec(
 # --- Fan-out and hill-climbing knobs ----------------------------------------
 # These are the SMALL RUNNABLE DEFAULTS. Turn them up to run on your own data at
 # production fan-out — this is the intended way to use the module in anger.
+HARNESSES = ("strands", "codex")
+
+
 @dataclass(frozen=True)
 class RunConfig:
     candidates_per_generation: int = 3      # K prompts proposed each round
@@ -202,6 +205,14 @@ class RunConfig:
     # full run); live runs write to data/live_run/ (a test run to data/test_run/), so a live
     # run never replaces the committed results. To publish a new run, copy it in by hand.
     results_dir: str = "data/live_run"
+    # Which agent harness runs the travel agent: "strands" (the default) or "codex", the optional alternative
+    # in agent_alt/ (see agent_alt/README.md). Changing it deploys one extra runtime. Compare models only
+    # within one harness.
+    harness: str = "strands"
+
+    def __post_init__(self):
+        if self.harness not in HARNESSES:
+            raise ValueError(f"RunConfig.harness must be one of {', '.join(HARNESSES)}, not {self.harness!r}.")
 
 
 

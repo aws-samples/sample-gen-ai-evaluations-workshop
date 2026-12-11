@@ -64,12 +64,16 @@ def main() -> None:
                         help="run the holdout again although one already ran here (the rerun is recorded)")
     parser.add_argument("--smoke", action="store_true", help="with `holdout`: 2 scenarios, locked prompt only")
     parser.add_argument("--keep", action="store_true", help="don't tear down the AWS resources at the end")
+    parser.add_argument("--harness", choices=mc.HARNESSES, default=None,
+                        help="agent harness: strands (default) or the optional alternative in agent_alt/")
     args = parser.parse_args()
     name = args.config or ("test" if args.test else "default")
     cfg = {"test": mc.TEST_RUN, "default": dataclasses.replace(mc.RUN, use_committed_run=False),
            "production": mc.PRODUCTION_RUN_EXAMPLE}[name]
     if args.results_dir:
         cfg = dataclasses.replace(cfg, results_dir=args.results_dir)
+    if args.harness:
+        cfg = dataclasses.replace(cfg, harness=args.harness)
     if args.action == "holdout":
         cfg = dataclasses.replace(cfg, use_committed_run=False, results_dir=args.results_dir or (
             "data/live_run/holdout_smoke" if args.smoke else "data/live_run/holdout"))

@@ -124,6 +124,12 @@ def setup(run_config) -> dict:
     _agentcore("deploy", "--target", TARGET_NAME, "--yes")
     info = runtime_info()
     print("Runtime ready:", info["runtime_arn"])
+    if run_config.harness != "strands":
+        print("   Deploy the alternative harness's Runtime (direct API calls; several minutes) ...")
+        from agent_alt import deploy as alt_deploy
+        alt_deploy.deploy(json.loads(GATEWAY_RESOLVED.read_text())["gateway_id"])
+        info = runtime_info(run_config.harness)
+        print("Alternative runtime ready:", info["runtime_arn"])
     print(f"3/3 AgentCore evaluators (judge: {mc.JUDGE_MODEL.label}):", ", ".join(evaluator_ids()))
     preflight(run_config, info)
     return info
@@ -157,13 +163,18 @@ def preflight(run_config, info: dict) -> None:
     print("Preflight passed: source, target and optimizer models answered through the Gateway.")
 
 
-def runtime_info() -> dict:
+def runtime_info(harness: str = "strands") -> dict:
+    """Where to send conversations and read traces: the default agent's Runtime, or the alternative harness's
+    (`harness` is RunConfig.harness; everything downstream reads `runtime_arn` and `runtime_id` from this)."""
     if not STATE_PATH.exists():
         raise RuntimeError("The agent is not deployed. Run live_run.setup(mc.RUN) first.")
+    gateway_url = json.loads(GATEWAY_RESOLVED.read_text())["inference_base_url"]
+    if harness != "strands":
+        from agent_alt import deploy as alt_deploy
+        return {**alt_deploy.runtime_info(), "gateway_url": gateway_url}
     state = json.loads(STATE_PATH.read_text())
     runtime = state["targets"][TARGET_NAME]["resources"]["runtimes"][RUNTIME_NAME]
-    return {"runtime_arn": runtime["runtimeArn"], "runtime_id": runtime["runtimeId"],
-            "gateway_url": json.loads(GATEWAY_RESOLVED.read_text())["inference_base_url"]}
+    return {"runtime_arn": runtime["runtimeArn"], "runtime_id": runtime["runtimeId"], "gateway_url": gateway_url}
 
 
 def _cloudformation_client():
@@ -229,6 +240,13 @@ def teardown(run_config) -> None:
         except BaseException as e:    # Ctrl-C: still run the remaining steps, then re-raise
             failed.append(f"{name} (interrupted)")
             interrupted = interrupted or e
+
+    def alternative_runtime():     # whatever the run's harness: removes only what the alternative deploy recorded
+        from agent_alt import deploy as alt_deploy
+        removed = alt_deploy.teardown()
+        if removed:
+            print("Removed the alternative harness's resources:", ", ".join(removed))
+    step("Alternative runtime", alternative_runtime)
 
     if TARGETS_PATH.exists():
         step("Runtime", _remove_runtime)
@@ -475,7 +493,7 @@ def score_prompt(prompt: str, model_spec, split: str, run_config, label: str = "
     """Run and score one prompt on one set. Each conversation is scored as soon as it ends
     (its trace wait overlaps the other conversations); records stay in scenario order, so
     the feedback order the optimizer sees is unchanged."""
-    info = runtime_info()
+    info = runtime_info() if run_config.harness == "strands" else runtime_info(run_config.harness)
     work = [(s, prompt, model_spec, split, run_config, info, label) for s in _scenarios(split, run_config)]
     with ThreadPoolExecutor(max_workers=len(work)) as talk, \
             ThreadPoolExecutor(max_workers=min(SCORE_WORKERS, len(work))) as score:
