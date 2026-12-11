@@ -141,3 +141,16 @@ def test_runtime_info_for_the_alternative_harness_comes_from_its_record(aws, tmp
     monkeypatch.setattr(live_run, "STATE_PATH", state)
     monkeypatch.setattr(live_run, "GATEWAY_RESOLVED", resolved)
     assert live_run.runtime_info("codex") == {"runtime_arn": "arn:rt-1", "runtime_id": "rt-1", "gateway_url": "https://g/inference/v1"}
+
+
+def test_a_conversation_from_one_harness_is_not_reused_for_the_other(monkeypatch):
+    live_run._cache.clear()
+    ran = []
+    monkeypatch.setattr(live_run, "run_conversation", lambda *a: ran.append(a[3].harness) or {"turns": []})
+    spec = types.SimpleNamespace(gateway_model="m")
+    for harness in ("strands", "codex"):
+        key, conversation = live_run._converse(({"name": "s"}, "p", spec, "development", mc.RunConfig(harness=harness), {}, ""))
+        live_run._cache[key] = {"stored": harness}
+    assert ran == ["strands", "codex"]
+    assert live_run._converse(({"name": "s"}, "p", spec, "development", mc.RunConfig(harness="codex"), {}, ""))[1] is None
+    live_run._cache.clear()

@@ -65,7 +65,7 @@ TARGET_NAME = "default"
 DEFAULT_USER_GOAL = ("Get help with your request and answer the assistant's questions. If it says it "
                      "can't help, or offers anything you didn't ask for, say no thanks and end the conversation.")
 
-_cache: dict[tuple, dict] = {}            # (prompt, model, split, scenario) -> conversation record
+_cache: dict[tuple, dict] = {}            # (prompt, model, split, scenario, harness) -> conversation record
 _lock = threading.Lock()
 
 
@@ -463,7 +463,7 @@ def _scenarios(split: str, run_config) -> list[dict]:
 
 def _converse(args) -> tuple:
     scenario, prompt, model_spec, split, run_config, info, _label = args
-    key = (prompt, model_spec.gateway_model, split, scenario["name"])
+    key = (prompt, model_spec.gateway_model, split, scenario["name"], run_config.harness)   # a conversation from one harness is never reused for another
     with _lock:
         if key in _cache:
             return key, None
