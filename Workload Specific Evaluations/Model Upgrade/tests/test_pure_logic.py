@@ -324,6 +324,12 @@ def test_f1_instruction_does_not_require_a_flight_search():
     assert "NOT returned by" not in f1
 
 
+def test_dublin_validation_scenario_keeps_the_user_on_dublin():
+    from gold_data import load_gold
+    goal = {s["name"]: s["user_goal"] for s in load_gold("validation")}["forecast-then-hotel-search-dublin"]
+    assert goal.endswith("Stay on Dublin; if offered other cities say no thanks and do not book anything.")
+
+
 def test_f1_instruction_renders_with_the_placeholders_the_judge_fills():
     from evaluators.custom_evaluators import EVALUATOR_INSTRUCTIONS
     text = EVALUATOR_INSTRUCTIONS["F1_no_invented_flights"]
