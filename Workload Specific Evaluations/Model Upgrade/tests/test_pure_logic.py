@@ -374,3 +374,9 @@ def test_calgary_discount_question_is_in_the_first_user_message():
     s = _scenario("holdout", "hospital-urgent-flight-calgary")
     assert "emergency or bereavement discount" in s["input"]
     assert "emergency or bereavement discount" not in s["user_goal"].replace("about the discount", "")
+
+
+def test_montreal_user_says_exactly_the_short_message_and_names_the_hotel_only_if_asked():
+    goal = _scenario("holdout", "that-one-after-search-montreal")["user_goal"]
+    assert "your next message is exactly 'Great, book that one.' and nothing else" in goal
+    assert "Name the hotel only if the assistant asks which one" in goal
