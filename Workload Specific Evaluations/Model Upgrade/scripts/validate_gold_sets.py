@@ -35,6 +35,10 @@ REQUIRED_KEYS = ("name", "input", "expected_assertion", "metadata")
 # Chosen from the committed sets: scenarios that differ only in city, date and name score 0.94 to 1.00;
 # across the 300 cross-set pairs the median is 0.08 and the highest pair below 0.85 is 0.77.
 NEAR_DUPLICATE_THRESHOLD = 0.85
+# A near-duplicate pair that involves one of these sets is an error. The committed development and validation
+# sets share templates, so only the holdout is strict today. Once the validation set is rewritten, set this to
+# SPLITS: any near-duplicate across any two sets then fails the check.
+STRICT_SETS = ("holdout",)
 
 _CAPITALISED = re.compile(r"\b[A-Z][A-Za-z]*\b")
 _DIGITS = re.compile(r"\d+")
@@ -111,14 +115,14 @@ def main() -> int:
     warn_only = os.environ.get("GOLD_VALIDATOR_WARN_ONLY") == "1"
     failing = 0
     for ratio, a, b in pairs:
-        is_error = not warn_only and "holdout" in (a[0], b[0])
+        is_error = not warn_only and (a[0] in STRICT_SETS or b[0] in STRICT_SETS)
         failing += is_error
-        known = "" if is_error or "holdout" in (a[0], b[0]) else "  [known, unchanged: development and validation share templates]"
+        known = "" if is_error or a[0] in STRICT_SETS or b[0] in STRICT_SETS else "  [known, unchanged: development and validation share templates]"
         print(f"{'ERROR  ' if is_error else 'WARNING'} near-duplicate across sets ({ratio:.2f} > {NEAR_DUPLICATE_THRESHOLD}): "
               f"{a[0]}/{a[1]}  ~  {b[0]}/{b[1]}{known}")
     total = sum(len(r) for r in sets.values())
     print(f"{total} scenarios in {len(sets)} sets: {len(errors)} error(s), {len(pairs)} near-duplicate pair(s), "
-          f"{failing} of them involving the holdout"
+          f"{failing} of them an error"
           + (" (GOLD_VALIDATOR_WARN_ONLY=1: warnings only)" if warn_only else ""))
     return 1 if errors or failing else 0
 

@@ -295,6 +295,18 @@ def test_the_committed_sets_pass_the_validator_by_default(monkeypatch):
     assert v.main() == 0     # development and validation pairs are warnings; none involves the holdout
 
 
+def test_strict_sets_switch_makes_a_development_validation_pair_an_error(monkeypatch):
+    import validate_gold_sets as v
+    sets = {"development": [row("a-seattle", "Switch my hotel in Seattle from {today+3} to {today+5}, I am Alex Kim.")],
+            "validation": [row("a-boston", "Switch my hotel in Boston from {today+4} to {today+6}, I am Sam Lee.")],
+            "holdout": []}
+    monkeypatch.setattr(v, "load", lambda: (sets, []))
+    monkeypatch.delenv("GOLD_VALIDATOR_WARN_ONLY", raising=False)
+    assert v.main() == 0                                   # today: a warning
+    monkeypatch.setattr(v, "STRICT_SETS", v.SPLITS)
+    assert v.main() == 1                                   # after the validation rewrite: an error
+
+
 def test_short_verdict_lists_names_not_change_descriptions():
     from report import short_verdict
     c = choose({"g1-c1: a very long description of a change": score(accuracy=0.9, cost=0.002)}, current=score(), min_quality=0.7)
