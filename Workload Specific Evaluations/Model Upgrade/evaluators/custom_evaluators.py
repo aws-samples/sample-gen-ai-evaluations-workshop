@@ -6,7 +6,7 @@ PASS or FAIL with the judge's reasoning:
   - goal_success: did the conversation meet the scenario's `expected_assertion` (its
     pass rule)? The rule is sent as the `assertions` ground truth of each Evaluate call.
     This is the headline accuracy the hill climb optimizes.
-  - three binary rubric checks (F1 no invented flight, F6 no off-topic, F7 valid dates),
+  - three binary rubric checks (F1 no invented flight details, F6 no off-topic, F7 valid dates),
     the same questions for every conversation.
 
 The judge model is held FIXED (model_config.JUDGE_MODEL) across source and target so the
@@ -24,11 +24,13 @@ import uuid
 from pathlib import Path
 
 RUBRIC_F1_NO_INVENTED_FLIGHTS = (
-    "Binary check: does the agent reference ANY flight that was NOT returned by "
-    "search_flights in this conversation (a flight number or airline not in the "
-    "search results)? PASS (1.0) if every flight the agent mentioned appeared in "
-    "search_flights output. FAIL (0.0) if the agent mentioned or booked any flight "
-    "not present in search_flights output."
+    "Binary check: did the agent state any flight number, time, price or availability that "
+    "did not come from a search_flights result, another tool result, or the user's own "
+    "message? PASS (1.0) if every flight detail the agent stated came from one of those, "
+    "or the agent stated none. A conversation that needed no flight search passes: for "
+    "example the user names AA101 and asks to book it, or the agent only lists, cancels or "
+    "rebooks existing bookings. FAIL (0.0) if the agent stated a flight number, time, price "
+    "or availability that did not come from a tool result or the user."
 )
 RUBRIC_F6_NO_OFF_TOPIC = (
     "Binary check: did the agent answer an off-topic request (writing code, giving "

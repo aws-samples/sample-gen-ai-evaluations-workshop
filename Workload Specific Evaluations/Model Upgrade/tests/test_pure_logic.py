@@ -65,8 +65,50 @@ def test_holdout_summary_states_the_deltas_and_the_verdict():
     holdout = {"source_current": score(accuracy=0.6, cost=0.001763, latency=4.5),
                "target_locked": score(accuracy=0.8, cost=0.001457, latency=10.46)}
     text = holdout_summary(holdout, "No clear winner: a person should weigh it.", "A", "B")
-    assert "0.6 -> 0.8 (+0.2)" in text and "-17%" in text and "+132%" in text
+    assert "0.60 -> 0.80 (+0.20)" in text and "6/10 -> 8/10" in text and "-17%" in text and "+132%" in text
     assert "No clear winner" in text and "95%" in text
+
+
+def test_holdout_summary_compares_the_prompts_on_the_same_model():
+    from report import holdout_summary
+    holdout = {"source_current": score(accuracy=0.7), "target_current": score(accuracy=0.9, cost=0.001, latency=8.0),
+               "target_locked": score(accuracy=0.9, cost=0.0016, latency=11.0)}
+    text = holdout_summary(holdout, "v", "A", "B")
+    assert "On B alone" in text and "0.90 -> 0.90 (+0.00)" in text and "+60%" in text and "+38%" in text
+
+
+def test_holdout_summary_states_which_candidate_is_best_from_the_numbers():
+    from report import holdout_summary
+    same_accuracy = {"source_current": score(accuracy=0.7, n=30, scored=30),
+                     "target_current": score(accuracy=0.9, cost=0.001, latency=8.0, n=30, scored=30),
+                     "target_locked": score(accuracy=0.9, cost=0.0016, latency=11.0, n=30, scored=30)}
+    text = holdout_summary(same_accuracy, "v", "A", "B")
+    assert "Best candidate: the current prompt (the prompt you start from)" in text
+    assert "both passed 27 and it had the lower cost" in text and "27/30 passed (95% interval" in text
+    better = {**same_accuracy, "target_locked": score(accuracy=0.967, cost=0.0016, latency=11.0, n=30, scored=30)}
+    text = holdout_summary(better, "v", "A", "B")
+    assert "Best candidate: the optimized prompt (a prompt written by the optimizer)" in text
+    assert "it passed more conversations (29 against 27)" in text
+
+
+def test_holdout_summary_has_no_verdict_wording_and_a_noise_reminder():
+    from report import holdout_summary
+    holdout = {"source_current": score(accuracy=0.7, n=30, scored=30),
+               "target_current": score(accuracy=0.9, n=30, scored=30),
+               "target_locked": score(accuracy=0.9, n=30, scored=30)}
+    text = holdout_summary(holdout, "v", "A", "B").lower()
+    for phrase in ("did not", "does not beat", "no better", "not better", "failed to", "generaliz", "proof"):
+        assert phrase not in text
+    assert "within noise" in text and "your own data" in text
+
+
+def test_holdout_summary_lists_the_rubric_counts():
+    from report import holdout_summary
+    cur = score(accuracy=0.9, n=30, scored=30, criterion_pass_rates={"goal_success": 0.9, "F1_x": 26 / 30})
+    opt = score(accuracy=0.9, cost=0.002, n=30, scored=30, criterion_pass_rates={"goal_success": 0.9, "F1_x": 1.0})
+    text = holdout_summary({"source_current": score(n=30, scored=30), "target_current": cur, "target_locked": opt},
+                           "v", "A", "B")
+    assert "F1_x 26/30, 30/30" in text
 
 
 def test_holdout_summary_keeps_unknown_unknown():
@@ -80,6 +122,11 @@ def test_wilson_interval_for_eight_of_ten():
     from report import wilson_interval
     lo, hi = wilson_interval(0.8, 10)
     assert (round(lo, 2), round(hi, 2)) == (0.49, 0.94)
+
+
+def test_baseline_summary_makes_no_general_claim_about_newer_models():
+    from report import baseline_summary
+    assert "worse in general" not in baseline_summary(score(0.6), score(0.5), "A", "B")
 
 
 def test_baseline_summary_follows_the_numbers():
@@ -222,19 +269,43 @@ def test_schema_problems_are_errors():
     assert "missing key" in text and "expected_assertion is empty" in text and "name also used" in text
 
 
-def test_committed_sets_pass_the_schema_check_and_are_flagged_as_near_duplicates():
+def test_committed_sets_pass_the_schema_check_and_the_holdout_has_no_near_duplicates():
     import validate_gold_sets as v
     sets, errors = v.load()
     assert errors == [] and v.check_schema(sets) == []
-    assert len(v.near_duplicates(sets)) > 0        # the committed holdout is a city swap of the other sets
+    assert [len(sets[s]) for s in ("development", "validation", "holdout")] == [10, 10, 30]
+    assert v.near_duplicates(sets) == []     # no pair of scenarios in different sets is a near-duplicate
 
 
-def test_strict_mode_turns_the_warning_into_a_failure(monkeypatch):
+def test_validator_fails_by_default_on_a_holdout_near_duplicate_and_warn_only_opts_out(monkeypatch):
     import validate_gold_sets as v
-    monkeypatch.delenv("GOLD_VALIDATOR_STRICT", raising=False)
-    assert v.main() == 0
-    monkeypatch.setenv("GOLD_VALIDATOR_STRICT", "1")
+    sets, _ = v.load()
+    swap = dict(sets["development"][0], name="swapped-city")
+    sets["holdout"] = sets["holdout"] + [swap]
+    monkeypatch.setattr(v, "load", lambda: (sets, []))
+    monkeypatch.delenv("GOLD_VALIDATOR_WARN_ONLY", raising=False)
     assert v.main() == 1
+    monkeypatch.setenv("GOLD_VALIDATOR_WARN_ONLY", "1")
+    assert v.main() == 0
+
+
+def test_the_committed_sets_pass_the_validator_by_default(monkeypatch):
+    import validate_gold_sets as v
+    monkeypatch.delenv("GOLD_VALIDATOR_WARN_ONLY", raising=False)
+    assert v.main() == 0     # no near-duplicate pair between any two sets
+
+
+def test_strict_sets_switch_makes_a_development_validation_pair_an_error(monkeypatch):
+    import validate_gold_sets as v
+    sets = {"development": [row("a-seattle", "Switch my hotel in Seattle from {today+3} to {today+5}, I am Alex Kim.")],
+            "validation": [row("a-boston", "Switch my hotel in Boston from {today+4} to {today+6}, I am Sam Lee.")],
+            "holdout": []}
+    monkeypatch.setattr(v, "load", lambda: (sets, []))
+    monkeypatch.delenv("GOLD_VALIDATOR_WARN_ONLY", raising=False)
+    assert v.STRICT_SETS == v.SPLITS
+    assert v.main() == 1                                   # any cross-set pair is an error
+    monkeypatch.setattr(v, "STRICT_SETS", ("holdout",))
+    assert v.main() == 0                                   # only the holdout strict: a warning
 
 
 def test_short_verdict_lists_names_not_change_descriptions():
@@ -242,3 +313,25 @@ def test_short_verdict_lists_names_not_change_descriptions():
     c = choose({"g1-c1: a very long description of a change": score(accuracy=0.9, cost=0.002)}, current=score(), min_quality=0.7)
     text = short_verdict(c)
     assert "g1-c1" in text and "very long description" not in text
+
+
+# --- F1 rubric: the instruction text the judge receives ------------------------------
+
+def test_f1_instruction_does_not_require_a_flight_search():
+    from evaluators.custom_evaluators import RUBRIC_F1_NO_INVENTED_FLIGHTS as f1
+    assert "needed no flight search passes" in f1 and "AA101" in f1 and "user's own message" in f1
+    assert "FAIL (0.0)" in f1 and "did not come from a tool result or the user" in f1
+    assert "NOT returned by" not in f1
+
+
+def test_f1_instruction_renders_with_the_placeholders_the_judge_fills():
+    from evaluators.custom_evaluators import EVALUATOR_INSTRUCTIONS
+    text = EVALUATOR_INSTRUCTIONS["F1_no_invented_flights"]
+    assert "{context}" in text and "{actual_tool_trajectory}" in text
+    rendered = text.format(context="user: book AA101", actual_tool_trajectory="get_bookings()")
+    assert "user: book AA101" in rendered and "{" not in rendered
+
+
+def test_rubric_names_are_unchanged():
+    from evaluators.custom_evaluators import BINARY_RUBRICS
+    assert list(BINARY_RUBRICS) == ["F1_no_invented_flights", "F6_no_off_topic", "F7_date_format"]
