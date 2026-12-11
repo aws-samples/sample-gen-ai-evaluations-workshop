@@ -1,0 +1,7 @@
+# What the alternative harness's Runtime needs. build_zip.py installs these for linux/arm64 at build time.
+aws-opentelemetry-distro       # `opentelemetry-instrument` and the exporters that send spans to CloudWatch
+bedrock-agentcore == 1.25.0    # same Runtime SDK version as the default agent
+boto3 >= 1.43.119
+httpx >= 0.28
+mcp < 2                        # the tool server
+openai-codex == 0.175.0        # the harness's Python SDK; it depends on the pinned binary package of the same version
