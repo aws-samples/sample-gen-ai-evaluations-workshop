@@ -10,6 +10,7 @@ use_committed_run = True); to publish a run, copy its files there by hand.
     python scripts/run_optimization.py all --test   # small check of every step (model_config.TEST_RUN)
     python scripts/run_optimization.py climb --test # stop after choosing on validation (no holdout)
     python scripts/run_optimization.py all --keep   # leave the Gateway and Runtime up afterwards
+    python scripts/run_optimization.py all --allow-holdout-rerun   # run the holdout again (recorded; see below)
     python scripts/run_optimization.py all --config production --results-dir data/live_run
                                                     # turned-up fan-out (model_config.PRODUCTION_RUN_EXAMPLE)
 
@@ -20,8 +21,10 @@ Order and guards (same as the notebook):
                 accuracy, then lowest cost
   4. trade-offs selection.choose() shows each candidate's trade-offs against today
   5. lock       keep the climb's final best as the final prompt
-  6. holdout    the locked prompt and both current setups, once
-  7. save       results + every conversation written to results_dir
+  6. holdout    the locked prompt and both current setups, once. A lock file with the prompt's
+                hash is written to results_dir before the run; a second holdout run in the same
+                results_dir is refused unless --allow-holdout-rerun is given (and then recorded)
+  7. save       results written to results_dir (scores, prompts, failure reasons; the optimizer's feedback log)
   8. teardown   always, even if a step fails (unless --keep)
 
 Needs AWS credentials with Bedrock model access, the agentcore CLI and a CDK-bootstrapped
@@ -52,6 +55,8 @@ def main() -> None:
     parser.add_argument("--config", choices=["test", "default", "production"], default=None,
                         help="test = TEST_RUN, default = RUN (live), production = PRODUCTION_RUN_EXAMPLE")
     parser.add_argument("--results-dir", default=None, help="override where results are written")
+    parser.add_argument("--allow-holdout-rerun", action="store_true",
+                        help="run the holdout again although one already ran here (the rerun is recorded)")
     parser.add_argument("--keep", action="store_true", help="don't tear down the AWS resources at the end")
     args = parser.parse_args()
     name = args.config or ("test" if args.test else "default")
@@ -75,8 +80,8 @@ def main() -> None:
         print("Picked (highest accuracy on the validation set, then lowest cost):", result.best.label)
         holdout = None
         if args.action == "all":
-            holdout = live_run.run_holdout(cfg, result.best.prompt, result.best.label)
-            print({k: v.accuracy for k, v in holdout.items() if k not in ('prompt', 'label')})
+            holdout = live_run.run_holdout(cfg, result.best.prompt, result.best.label, allow_rerun=args.allow_holdout_rerun)
+            print({k: v.accuracy for k, v in holdout.items() if k not in ('prompt', 'label', 'lock')})
         live_run.save_run(cfg, baseline, result, validation, holdout, choice)
     finally:
         if not args.keep:

@@ -14,6 +14,11 @@ today (the SOURCE model with the current prompt) to help a person decide:
 If another eligible candidate is within `close_margin` of the best one's accuracy, it is
 listed as a close call.
 
+A score is only used when it can be trusted. A candidate whose cost or latency was not measured,
+or where too few conversations were scored (the judge or the traces failed, see `n_scored`),
+is never picked: it is marked "needs a person" and the reason says which measure is missing.
+If the current setup's own score is untrustworthy, no candidate is picked at all.
+
 This is plain arithmetic on saved scores, so it runs instantly even in offline mode.
 """
 from __future__ import annotations
@@ -23,14 +28,15 @@ from dataclasses import dataclass, field
 from hillclimb import CandidateScore
 
 _EPS = 1e-9
+MIN_SCORED_FRACTION = 0.8   # at least this share of a prompt's conversations must have been scored
 
 
 @dataclass(frozen=True)
 class Verdict:
     label: str
     accuracy: float
-    cost_usd_per_session: float
-    latency_p50_s: float
+    cost_usd_per_session: float | None
+    latency_p50_s: float | None
     outcome: str  # "eligible" | "rejected" | "needs a person"
     reason: str
 
@@ -65,6 +71,18 @@ def _compare(c: CandidateScore, current: CandidateScore,
     return better, worse
 
 
+def _untrusted(c: CandidateScore, min_scored_fraction: float) -> str | None:
+    """Why this score cannot be used for a decision, or None when it can."""
+    if c.cost_usd_per_session is None:
+        return "cost was not measured (no conversation reported token usage)"
+    if c.latency_p50_s is None:
+        return "latency was not measured"
+    if c.n_scored is not None and c.n_sessions and c.n_scored / c.n_sessions < min_scored_fraction - _EPS:
+        return (f"only {c.n_scored} of {c.n_sessions} conversations were scored "
+                f"(need at least {min_scored_fraction:.0%}); the judge or the traces failed")
+    return None
+
+
 def choose(
     candidates: dict[str, CandidateScore],
     current: CandidateScore,
@@ -73,6 +91,7 @@ def choose(
     close_margin: float = 0.0,
     cost_tolerance: float = 0.0,
     latency_tolerance: float = 0.0,
+    min_scored_fraction: float = MIN_SCORED_FRACTION,
 ) -> Choice:
     """Apply the selection rule to validation scores.
 
@@ -81,14 +100,20 @@ def choose(
     `cost_tolerance` / `latency_tolerance` let "no worse" allow a small fractional
     increase (e.g. 0.05 = up to 5% more); both default to 0, a strict comparison.
     """
-    for label, c in list(candidates.items()) + [("current", current)]:
-        if c.cost_usd_per_session is None or c.latency_p50_s is None:
-            raise ValueError(f"{label}: cost and latency are needed to apply the rule")
+    problem = _untrusted(current, min_scored_fraction)
+    if problem:
+        verdicts = [Verdict(label, c.accuracy, c.cost_usd_per_session, c.latency_p50_s, "needs a person",
+                            "today's setup cannot be compared: " + problem) for label, c in candidates.items()]
+        return Choice(None, None, verdicts, [], "No winner picked: today's setup's own score is not "
+                      f"trustworthy ({problem}). Fix that and run the comparison again.")
 
     verdicts: list[Verdict] = []
     eligible: list[tuple[str, CandidateScore]] = []
     for label, c in candidates.items():
-        if c.accuracy < min_quality - _EPS:
+        problem = _untrusted(c, min_scored_fraction)
+        if problem:
+            outcome, reason = "needs a person", "not compared: " + problem
+        elif c.accuracy < min_quality - _EPS:
             outcome, reason = "rejected", f"below the quality bar ({c.accuracy:.1f} < {min_quality:.1f})"
         else:
             better, worse = _compare(c, current, cost_tolerance, latency_tolerance)
