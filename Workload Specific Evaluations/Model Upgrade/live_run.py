@@ -598,37 +598,66 @@ def _lock_path(run_config) -> Path:
     return MODULE_ROOT / run_config.results_dir / "holdout-lock.json"
 
 
+def holdout_file_sha256() -> str:
+    """Hash of data/gold_holdout.jsonl as committed (date placeholders not yet filled in)."""
+    return hashlib.sha256((MODULE_ROOT / "data" / "gold_holdout.jsonl").read_bytes()).hexdigest()
+
+
 def lock_holdout(run_config, prompt: str, label: str, allow_rerun: bool = False) -> dict:
-    """Write the holdout lock BEFORE the holdout runs: the prompt's hash and the time. The holdout is
-    the one number free of the tuning, so it runs once. If a lock exists the run is refused, unless
-    allow_rerun is set (the CLI flag is --allow-holdout-rerun); a permitted rerun is recorded."""
+    """Write the holdout lock BEFORE the holdout runs: the prompt's hash, the holdout file's hash and the
+    time. The holdout is the one number the optimizer never saw, so it runs once per holdout file.
+    A lock for the SAME holdout file refuses a second run unless allow_rerun is set (the CLI flag is
+    --allow-holdout-rerun); a permitted rerun is recorded. A lock written for a DIFFERENT holdout file
+    (or by a version that did not record the file hash) does not block: the scenarios are new, so a run
+    on them has not been seen before. The earlier lock is kept in the new one under `replaces`."""
     path = _lock_path(run_config)
     lock = {"prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(), "label": label,
-            "locked_at": datetime.now(timezone.utc).isoformat(), "rerun_of": None}
+            "holdout_sha256": holdout_file_sha256(),
+            "locked_at": datetime.now(timezone.utc).isoformat(), "rerun_of": None, "replaces": None}
     if path.exists():
         earlier = json.loads(path.read_text())
-        if not allow_rerun:
+        if earlier.get("holdout_sha256") != lock["holdout_sha256"]:
+            lock["replaces"] = earlier        # a different holdout file: allowed, and recorded
+        elif not allow_rerun:
             raise RuntimeError(f"The holdout was already run (locked {earlier['locked_at']}, prompt "
                                f"{earlier['prompt_sha256'][:12]}). Running it again after looking at its result "
                                "turns it into a tuning set. If you really mean it, pass --allow-holdout-rerun; "
                                "the rerun is recorded in the results.")
-        lock["rerun_of"] = earlier
+        else:
+            lock["rerun_of"] = earlier
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(lock, indent=2) + "\n")
     return lock
 
 
-def run_holdout(run_config, prompt: str, label: str = "final prompt", allow_rerun: bool = False) -> dict:
-    """The locked winner and both current setups on the HOLDOUT set, once."""
+HOLDOUT_CONFIGS = ("source_current", "target_current", "target_locked")
+
+
+def run_holdout(run_config, prompt: str, label: str = "final prompt", allow_rerun: bool = False,
+                configs: tuple[str, ...] = HOLDOUT_CONFIGS) -> dict:
+    """The locked winner and both current setups on the HOLDOUT set, once. `configs` runs fewer of the
+    three (a smoke check); the default is all three."""
     from agent.travel_agent import SEED_PROMPT
     lock = lock_holdout(run_config, prompt, label, allow_rerun)
     print("Holdout: final prompt", label, "| locked, prompt sha256", lock["prompt_sha256"][:12])
-    scores = _parallel({
+    jobs = {
         "source_current": lambda: score_prompt(SEED_PROMPT, mc.SOURCE_MODEL, "holdout", run_config, mc.SOURCE_MODEL.label),
         "target_current": lambda: score_prompt(SEED_PROMPT, mc.TARGET_MODEL, "holdout", run_config, mc.TARGET_MODEL.label),
         "target_locked": lambda: score_prompt(prompt, mc.TARGET_MODEL, "holdout", run_config, label),
-    })
+    }
+    scores = _parallel({k: jobs[k] for k in configs})
     return {"prompt": prompt, "label": label, "lock": lock, **scores}
+
+
+def dump_conversations(run_config, split: str = "holdout") -> Path:
+    """Write every full conversation record of one set (transcripts, tool calls, judge reasons) to the
+    results folder, for reading afterwards. Not committed (the results folder is gitignored)."""
+    out = MODULE_ROOT / run_config.results_dir / f"{split}-conversations.json"
+    with _lock:
+        records = [r for r in _cache.values() if r["split"] == split]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(records, indent=1, default=str) + "\n")
+    return out
 
 
 # --- writing results --------------------------------------------------------------
@@ -638,6 +667,24 @@ def _score_dict(c: CandidateScore) -> dict:
     for k in ("prompt", "label", "development"):
         d.pop(k, None)
     return d
+
+
+def save_holdout(run_config, holdout: dict, note: str | None = None) -> Path:
+    """Write holdout.json (same format as data/committed_run/holdout.json) to the results folder."""
+    out = MODULE_ROOT / run_config.results_dir
+    out.mkdir(parents=True, exist_ok=True)
+    scores = {k: v for k, v in holdout.items() if k not in ("prompt", "label", "lock")}
+    if note is None:
+        n = next(iter(scores.values())).n_sessions
+        note = (f"LIVE run on {date.today().isoformat()}. Scenarios in the holdout set: {n}. Prices from "
+                "model_config.py; cost covers the agent's tokens only, not the judge, simulated user or optimizer.")
+    path = out / "holdout.json"
+    path.write_text(json.dumps({
+        "_comment": note, "sample_results": False, "locked_prompt_label": holdout["label"],
+        "locked_prompt": holdout["prompt"], "lock": holdout["lock"],
+        "results": {k: {"model_label": v.label, **_score_dict(v)} for k, v in scores.items()},
+    }, indent=2) + "\n")
+    return path
 
 
 def save_run(run_config, baseline, climb, validation, holdout, choice) -> Path:
@@ -672,11 +719,6 @@ def save_run(run_config, baseline, climb, validation, holdout, choice) -> Path:
         "choice": {"summary": choice.summary, "verdicts": [asdict(v) for v in choice.verdicts]},
     }, indent=2) + "\n")
     if holdout is not None:
-        (out / "holdout.json").write_text(json.dumps({
-            "_comment": note, "sample_results": False, "locked_prompt_label": holdout["label"],
-            "locked_prompt": holdout["prompt"], "lock": holdout["lock"],
-            "results": {k: {"model_label": v.label, **_score_dict(v)} for k, v in holdout.items()
-                        if k not in ("prompt", "label", "lock")},
-        }, indent=2) + "\n")
+        save_holdout(run_config, holdout, note)
     print("Results written to", out)
     return out

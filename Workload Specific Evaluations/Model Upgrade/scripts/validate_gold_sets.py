@@ -113,8 +113,9 @@ def main() -> int:
     for ratio, a, b in pairs:
         is_error = not warn_only and "holdout" in (a[0], b[0])
         failing += is_error
+        known = "" if is_error or "holdout" in (a[0], b[0]) else "  [known, unchanged: development and validation share templates]"
         print(f"{'ERROR  ' if is_error else 'WARNING'} near-duplicate across sets ({ratio:.2f} > {NEAR_DUPLICATE_THRESHOLD}): "
-              f"{a[0]}/{a[1]}  ~  {b[0]}/{b[1]}")
+              f"{a[0]}/{a[1]}  ~  {b[0]}/{b[1]}{known}")
     total = sum(len(r) for r in sets.values())
     print(f"{total} scenarios in {len(sets)} sets: {len(errors)} error(s), {len(pairs)} near-duplicate pair(s), "
           f"{failing} of them involving the holdout"

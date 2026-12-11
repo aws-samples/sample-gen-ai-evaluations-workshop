@@ -282,3 +282,22 @@ def test_a_candidate_score_with_unknown_values_round_trips_through_save_format()
     c = CandidateScore(prompt="p", accuracy=0.5, cost_usd_per_session=None, n_sessions=10, n_scored=7, n_cost_known=0)
     d = live_run._score_dict(c)
     assert d["cost_usd_per_session"] is None and d["n_scored"] == 7
+
+
+def test_lock_for_a_different_holdout_file_does_not_block_and_is_recorded(tmp_path):
+    cfg = dataclasses.replace(mc.RUN, results_dir=str(tmp_path / "run"))
+    path = tmp_path / "run" / "holdout-lock.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"prompt_sha256": "a" * 64, "label": "old", "locked_at": "t", "holdout_sha256": "other"}))
+    lock = live_run.lock_holdout(cfg, "prompt A", "g1-c1")
+    assert lock["replaces"]["holdout_sha256"] == "other" and lock["rerun_of"] is None
+    with pytest.raises(RuntimeError, match="--allow-holdout-rerun"):      # same file now: refused
+        live_run.lock_holdout(cfg, "prompt A", "g1-c1")
+
+
+def test_lock_without_a_file_hash_is_treated_as_an_older_holdout(tmp_path):
+    cfg = dataclasses.replace(mc.RUN, results_dir=str(tmp_path / "run"))
+    path = tmp_path / "run" / "holdout-lock.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"prompt_sha256": "a" * 64, "label": "old", "locked_at": "t"}))
+    assert live_run.lock_holdout(cfg, "p", "l")["replaces"]["label"] == "old"

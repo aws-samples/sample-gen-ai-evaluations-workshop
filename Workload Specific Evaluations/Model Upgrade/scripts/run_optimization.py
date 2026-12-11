@@ -9,6 +9,9 @@ use_committed_run = True); to publish a run, copy its files there by hand.
     python scripts/run_optimization.py all          # full run (model_config.RUN, the module's default knobs)
     python scripts/run_optimization.py all --test   # small check of every step (model_config.TEST_RUN)
     python scripts/run_optimization.py climb --test # stop after choosing on validation (no holdout)
+    python scripts/run_optimization.py holdout      # ONLY the holdout step, on the locked prompt saved in
+                                                    # data/committed_run/holdout.json (no baseline, no climb)
+    python scripts/run_optimization.py holdout --smoke   # 2 scenarios x the locked prompt only, results in data/live_run/holdout_smoke
     python scripts/run_optimization.py all --keep   # leave the Gateway and Runtime up afterwards
     python scripts/run_optimization.py all --allow-holdout-rerun   # run the holdout again (recorded; see below)
     python scripts/run_optimization.py all --config production --results-dir data/live_run
@@ -50,13 +53,14 @@ MIN_QUALITY = 0.7
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=["all", "baseline", "climb"])
+    parser.add_argument("action", choices=["all", "baseline", "climb", "holdout"])
     parser.add_argument("--test", action="store_true", help="small run (model_config.TEST_RUN)")
     parser.add_argument("--config", choices=["test", "default", "production"], default=None,
                         help="test = TEST_RUN, default = RUN (live), production = PRODUCTION_RUN_EXAMPLE")
     parser.add_argument("--results-dir", default=None, help="override where results are written")
     parser.add_argument("--allow-holdout-rerun", action="store_true",
                         help="run the holdout again although one already ran here (the rerun is recorded)")
+    parser.add_argument("--smoke", action="store_true", help="with `holdout`: 2 scenarios, locked prompt only")
     parser.add_argument("--keep", action="store_true", help="don't tear down the AWS resources at the end")
     args = parser.parse_args()
     name = args.config or ("test" if args.test else "default")
@@ -64,11 +68,24 @@ def main() -> None:
            "production": mc.PRODUCTION_RUN_EXAMPLE}[name]
     if args.results_dir:
         cfg = dataclasses.replace(cfg, results_dir=args.results_dir)
+    if args.action == "holdout":
+        cfg = dataclasses.replace(cfg, use_committed_run=False, results_dir=args.results_dir or (
+            "data/live_run/holdout_smoke" if args.smoke else "data/live_run/holdout"))
+        if args.smoke:
+            cfg = dataclasses.replace(cfg, scenario_subset=(0, 1))
     print(f"Config: {name} | {cfg}")
 
     try:
         # Inside the try, so a deploy that fails partway still gets torn down.
         live_run.setup(cfg)
+        if args.action == "holdout":
+            from committed_run_loader import load_committed_holdout
+            locked = load_committed_holdout()   # the prompt locked by the committed run; nothing is re-optimized
+            holdout = live_run.run_holdout(cfg, locked["prompt"], locked["label"], allow_rerun=args.allow_holdout_rerun,
+                                           configs=("target_locked",) if args.smoke else live_run.HOLDOUT_CONFIGS)
+            print({k: v.accuracy for k, v in holdout.items() if k not in ("prompt", "label", "lock")})
+            print("Saved:", live_run.save_holdout(cfg, holdout), live_run.dump_conversations(cfg))
+            return
         baseline = live_run.run_baseline(cfg)
         if args.action == "baseline":
             return
