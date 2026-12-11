@@ -222,19 +222,30 @@ def test_schema_problems_are_errors():
     assert "missing key" in text and "expected_assertion is empty" in text and "name also used" in text
 
 
-def test_committed_sets_pass_the_schema_check_and_are_flagged_as_near_duplicates():
+def test_committed_sets_pass_the_schema_check_and_the_holdout_has_no_near_duplicates():
     import validate_gold_sets as v
     sets, errors = v.load()
     assert errors == [] and v.check_schema(sets) == []
-    assert len(v.near_duplicates(sets)) > 0        # the committed holdout is a city swap of the other sets
+    assert [len(sets[s]) for s in ("development", "validation", "holdout")] == [10, 10, 30]
+    assert [p for p in v.near_duplicates(sets) if "holdout" in (p[1][0], p[2][0])] == []
 
 
-def test_strict_mode_turns_the_warning_into_a_failure(monkeypatch):
+def test_validator_fails_by_default_on_a_holdout_near_duplicate_and_warn_only_opts_out(monkeypatch):
     import validate_gold_sets as v
-    monkeypatch.delenv("GOLD_VALIDATOR_STRICT", raising=False)
-    assert v.main() == 0
-    monkeypatch.setenv("GOLD_VALIDATOR_STRICT", "1")
+    sets, _ = v.load()
+    swap = dict(sets["development"][0], name="swapped-city")
+    sets["holdout"] = sets["holdout"] + [swap]
+    monkeypatch.setattr(v, "load", lambda: (sets, []))
+    monkeypatch.delenv("GOLD_VALIDATOR_WARN_ONLY", raising=False)
     assert v.main() == 1
+    monkeypatch.setenv("GOLD_VALIDATOR_WARN_ONLY", "1")
+    assert v.main() == 0
+
+
+def test_the_committed_sets_pass_the_validator_by_default(monkeypatch):
+    import validate_gold_sets as v
+    monkeypatch.delenv("GOLD_VALIDATOR_WARN_ONLY", raising=False)
+    assert v.main() == 0     # development and validation pairs are warnings; none involves the holdout
 
 
 def test_short_verdict_lists_names_not_change_descriptions():

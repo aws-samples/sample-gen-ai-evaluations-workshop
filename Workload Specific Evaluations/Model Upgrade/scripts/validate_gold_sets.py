@@ -1,7 +1,7 @@
 """Check the gold scenario files before spending anything on a run.
 
-    python scripts/validate_gold_sets.py              # report; near-duplicates are warnings
-    GOLD_VALIDATOR_STRICT=1 python scripts/validate_gold_sets.py   # near-duplicates fail the check
+    python scripts/validate_gold_sets.py              # strict by default: a near-duplicate of the holdout fails
+    GOLD_VALIDATOR_WARN_ONLY=1 python scripts/validate_gold_sets.py   # opt out: every near-duplicate is a warning
 
 Checks, over data/gold_development.jsonl, gold_validation.jsonl and gold_holdout.jsonl:
   1. every line is JSON with the required keys (`name`, `input`, `expected_assertion`, `metadata`);
@@ -13,9 +13,11 @@ Checks, over data/gold_development.jsonl, gold_validation.jsonl and gold_holdout
      difflib similarity ratio above NEAR_DUPLICATE_THRESHOLD are reported. A holdout that only swaps
      the city of a validation scenario is not a new test, and this is what catches it.
 
-Checks 1 to 3 always fail the run (exit 1). Check 4 is a WARNING for now (exit 0) because the committed
-sets are known to be city swaps of each other; set GOLD_VALIDATOR_STRICT=1 to make it an error. It
-becomes an error by default when the replacement holdout lands.
+Checks 1 to 3 always fail the run (exit 1). Check 4 is an ERROR by default for any pair that involves the
+holdout (a holdout that repeats a development or validation scenario is not held out). A pair of development
+and validation scenarios is reported as a WARNING: the committed development and validation sets are city
+swaps of each other, which weakens validation as an independent check but is not changed here.
+GOLD_VALIDATOR_WARN_ONLY=1 turns every near-duplicate into a warning.
 """
 from __future__ import annotations
 
@@ -106,15 +108,18 @@ def main() -> int:
     for e in errors:
         print("ERROR  ", e)
     pairs = near_duplicates(sets)
-    strict = os.environ.get("GOLD_VALIDATOR_STRICT") == "1"
-    label = "ERROR  " if strict else "WARNING"
+    warn_only = os.environ.get("GOLD_VALIDATOR_WARN_ONLY") == "1"
+    failing = 0
     for ratio, a, b in pairs:
-        print(f"{label} near-duplicate across sets ({ratio:.2f} > {NEAR_DUPLICATE_THRESHOLD}): "
+        is_error = not warn_only and "holdout" in (a[0], b[0])
+        failing += is_error
+        print(f"{'ERROR  ' if is_error else 'WARNING'} near-duplicate across sets ({ratio:.2f} > {NEAR_DUPLICATE_THRESHOLD}): "
               f"{a[0]}/{a[1]}  ~  {b[0]}/{b[1]}")
     total = sum(len(r) for r in sets.values())
-    print(f"{total} scenarios in {len(sets)} sets: {len(errors)} error(s), {len(pairs)} near-duplicate pair(s)"
-          + ("" if strict or not pairs else " (warnings only; GOLD_VALIDATOR_STRICT=1 makes them errors)"))
-    return 1 if errors or (strict and pairs) else 0
+    print(f"{total} scenarios in {len(sets)} sets: {len(errors)} error(s), {len(pairs)} near-duplicate pair(s), "
+          f"{failing} of them involving the holdout"
+          + (" (GOLD_VALIDATOR_WARN_ONLY=1: warnings only)" if warn_only else ""))
+    return 1 if errors or failing else 0
 
 
 if __name__ == "__main__":
