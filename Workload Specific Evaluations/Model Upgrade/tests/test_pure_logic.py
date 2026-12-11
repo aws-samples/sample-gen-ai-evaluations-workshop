@@ -77,6 +77,40 @@ def test_holdout_summary_compares_the_prompts_on_the_same_model():
     assert "On B alone" in text and "0.90 -> 0.90 (+0.00)" in text and "+60%" in text and "+38%" in text
 
 
+def test_holdout_summary_states_which_candidate_is_best_from_the_numbers():
+    from report import holdout_summary
+    same_accuracy = {"source_current": score(accuracy=0.7, n=30, scored=30),
+                     "target_current": score(accuracy=0.9, cost=0.001, latency=8.0, n=30, scored=30),
+                     "target_locked": score(accuracy=0.9, cost=0.0016, latency=11.0, n=30, scored=30)}
+    text = holdout_summary(same_accuracy, "v", "A", "B")
+    assert "Best candidate: the current prompt (the prompt you start from)" in text
+    assert "both passed 27 and it had the lower cost" in text and "27/30 passed (95% interval" in text
+    better = {**same_accuracy, "target_locked": score(accuracy=0.967, cost=0.0016, latency=11.0, n=30, scored=30)}
+    text = holdout_summary(better, "v", "A", "B")
+    assert "Best candidate: the optimized prompt (a prompt written by the optimizer)" in text
+    assert "it passed more conversations (29 against 27)" in text
+
+
+def test_holdout_summary_has_no_verdict_wording_and_a_noise_reminder():
+    from report import holdout_summary
+    holdout = {"source_current": score(accuracy=0.7, n=30, scored=30),
+               "target_current": score(accuracy=0.9, n=30, scored=30),
+               "target_locked": score(accuracy=0.9, n=30, scored=30)}
+    text = holdout_summary(holdout, "v", "A", "B").lower()
+    for phrase in ("did not", "does not beat", "no better", "not better", "failed to", "generaliz", "proof"):
+        assert phrase not in text
+    assert "within noise" in text and "your own data" in text
+
+
+def test_holdout_summary_lists_the_rubric_counts():
+    from report import holdout_summary
+    cur = score(accuracy=0.9, n=30, scored=30, criterion_pass_rates={"goal_success": 0.9, "F1_x": 26 / 30})
+    opt = score(accuracy=0.9, cost=0.002, n=30, scored=30, criterion_pass_rates={"goal_success": 0.9, "F1_x": 1.0})
+    text = holdout_summary({"source_current": score(n=30, scored=30), "target_current": cur, "target_locked": opt},
+                           "v", "A", "B")
+    assert "F1_x 26/30, 30/30" in text
+
+
 def test_holdout_summary_keeps_unknown_unknown():
     from report import holdout_summary
     holdout = {"source_current": score(cost=None), "target_locked": score(scored=7)}
@@ -88,6 +122,11 @@ def test_wilson_interval_for_eight_of_ten():
     from report import wilson_interval
     lo, hi = wilson_interval(0.8, 10)
     assert (round(lo, 2), round(hi, 2)) == (0.49, 0.94)
+
+
+def test_baseline_summary_makes_no_general_claim_about_newer_models():
+    from report import baseline_summary
+    assert "worse in general" not in baseline_summary(score(0.6), score(0.5), "A", "B")
 
 
 def test_baseline_summary_follows_the_numbers():
@@ -261,3 +300,25 @@ def test_short_verdict_lists_names_not_change_descriptions():
     c = choose({"g1-c1: a very long description of a change": score(accuracy=0.9, cost=0.002)}, current=score(), min_quality=0.7)
     text = short_verdict(c)
     assert "g1-c1" in text and "very long description" not in text
+
+
+# --- F1 rubric: the instruction text the judge receives ------------------------------
+
+def test_f1_instruction_does_not_require_a_flight_search():
+    from evaluators.custom_evaluators import RUBRIC_F1_NO_INVENTED_FLIGHTS as f1
+    assert "needed no flight search passes" in f1 and "AA101" in f1 and "user's own message" in f1
+    assert "FAIL (0.0)" in f1 and "did not come from a tool result or the user" in f1
+    assert "NOT returned by" not in f1
+
+
+def test_f1_instruction_renders_with_the_placeholders_the_judge_fills():
+    from evaluators.custom_evaluators import EVALUATOR_INSTRUCTIONS
+    text = EVALUATOR_INSTRUCTIONS["F1_no_invented_flights"]
+    assert "{context}" in text and "{actual_tool_trajectory}" in text
+    rendered = text.format(context="user: book AA101", actual_tool_trajectory="get_bookings()")
+    assert "user: book AA101" in rendered and "{" not in rendered
+
+
+def test_rubric_names_are_unchanged():
+    from evaluators.custom_evaluators import BINARY_RUBRICS
+    assert list(BINARY_RUBRICS) == ["F1_no_invented_flights", "F6_no_off_topic", "F7_date_format"]
