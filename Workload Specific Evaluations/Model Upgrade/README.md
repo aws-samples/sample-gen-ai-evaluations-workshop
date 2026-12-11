@@ -17,7 +17,7 @@ workload to it:
 This module builds an evaluation-driven migration loop that answers both. It reuses the
 travel-booking chatbot from the [Chatbot](../Chatbot/) module as the workload under test and
 scores it the same way (session-level goal completion plus binary per-criterion rubrics). Its
-gold scenarios are its own: three sets of 10, grouped by failure mode (F1–F8), including how
+gold scenarios are its own: three sets (development 10, validation 10, holdout 30), grouped by failure mode (F1–F8), including how
 the assistant applies the company policies. It adds a
 **notebook-driven hill-climbing optimizer** that generates candidate prompts, runs them in
 parallel across [Amazon Bedrock AgentCore](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html)
@@ -32,7 +32,10 @@ than it really is. So the gold scenarios are split by hand into three sets:
   judge's reasons, are sent to the optimizer so it can write better prompts.
 - **Validation:** every candidate prompt is also run on these scenarios. Each round, the prompt
   that scores highest here is kept. The optimizer never sees these results.
-- **Holdout:** used once, at the end, on the final chosen prompt. This is the score you report.
+- **Holdout:** used once, at the end, on the final chosen prompt. This is the score you report. It has
+  30 scenarios of different kinds from the other two sets (edge cases: pressure to skip a policy,
+  instructions hidden in a booking record, requests the policy does not cover, tool errors), so it is
+  harder than they are.
 
 The architecture is deliberately AWS-native, open-source, and AgentCore-native so you can
 flex between models, providers, and prompts without rewriting the agent.
@@ -253,7 +256,7 @@ cost are measured across the whole conversation, not a single call.
 
 - **Latency** is the sum of the agent's per-turn time measured inside the Runtime, which includes
   the Gateway and model time. It leaves out the simulated user, trace ingestion and the judge.
-  The tables show the median (p50); with 10 conversations the 95th percentile is just the slowest one.
+  The tables show the median (p50); with 10 to 30 conversations per set the 95th percentile is only the slowest few.
 - **Cost** covers the agent's tokens only (not the judge, the simulated user or the optimizer).
   A reply that reports no token usage gives an *unknown* cost, never zero.
 - **Scored versus unscored.** A conversation can fail to score because its traces or the judge failed,
@@ -270,17 +273,24 @@ cost are measured across the whole conversation, not a single call.
 - **Optimizer feedback is development-only, and recorded.** Each round, the scenario ids and failure
   texts the optimizer was shown are saved in `generations.json` (`optimizer_provenance`). The run stops
   if any of that text names a validation or holdout scenario.
-- **The holdout runs once.** Before the holdout starts, `holdout-lock.json` is written to the results
-  folder with the hash of the locked prompt. A second holdout run in that folder is refused unless you
-  pass `--allow-holdout-rerun`; the rerun is recorded in `holdout.json`.
-- **Small sets.** Each set has 10 conversations, so one conversation moves accuracy by 0.1. The notebook
-  prints a 95% interval next to the holdout numbers. Use the numbers to learn the method; use more
-  scenarios per set for a real decision.
+- **The holdout runs once per holdout file.** Before the holdout starts, `holdout-lock.json` is written to
+  the results folder with the hash of the locked prompt and the hash of `gold_holdout.jsonl`. A second
+  holdout run on the same file in that folder is refused unless you pass `--allow-holdout-rerun`; the
+  rerun is recorded in `holdout.json`. A lock written for a different holdout file (an older one, or one
+  without a file hash) does not block a run on the new file; it is kept in the new lock under `replaces`.
+  To run only this step on the locked prompt saved in `data/committed_run/holdout.json`:
+  `python scripts/run_optimization.py holdout` (add `--smoke` for 2 scenarios on the locked prompt only).
+- **Small sets.** The development and validation sets have 10 conversations, so one conversation moves
+  accuracy by 0.1; the holdout has 30, so one moves it by 0.03. The notebook prints a 95% interval next to
+  the holdout numbers. Thirty hand-written scenarios, each run once, cannot show that a prompt generalizes
+  to real traffic. Use the numbers to learn the method; use more scenarios per set for a real decision.
 - **Gold-set check.** `python scripts/validate_gold_sets.py` checks the gold files' keys, that scenario names
   are unique across sets, that every `expected_assertion` is filled in, and lists pairs of scenarios in
   different sets that are nearly the same text once digits and capitalised place names are removed (a
-  city swap is not a new scenario). The near-duplicate check is a warning by default;
-  `GOLD_VALIDATOR_STRICT=1` makes it fail.
+  city swap is not a new scenario). A near-duplicate pair that involves the holdout fails the check.
+  The committed development and validation sets share templates (seven pairs, listed as warnings and
+  not changed); that weakens validation as an independent check on prompt selection. Set
+  `GOLD_VALIDATOR_WARN_ONLY=1` to turn every near-duplicate into a warning.
 
 ---
 
@@ -330,7 +340,7 @@ Model Upgrade/
 ├── data/
 │   ├── gold_development.jsonl             # 10 scenarios: tuning (the optimizer sees these failures)
 │   ├── gold_validation.jsonl              # 10 scenarios: choosing the winner
-│   ├── gold_holdout.jsonl                 # 10 scenarios: the final answer, run once
+│   ├── gold_holdout.jsonl                 # 30 scenarios: the final answer, run once
 │   ├── gold_scenarios.jsonl               # the module's original 10 scenarios; not read by any code (kept for reference)
 │   └── committed_run/                     # saved results the notebook loads: baseline, generations, holdout
 └── scripts/
@@ -359,11 +369,17 @@ commits fixtures), this module ships a **small runnable default**:
 - saved results under `data/committed_run/` (`baseline.json`, `generations.json`,
   `holdout.json`), so the notebook renders the complete story without an expensive run
 
-> **The saved results are from a real live run** (1 Dec 2026, us-east-1, 10 scenarios per set):
+> **The saved results are from real live runs** (us-east-1). The baseline and the climb (`baseline.json`,
+> `generations.json`) are from 1 Dec 2026 with 10 scenarios per set. `holdout.json` was rerun on 10 Dec 2026
+> on the new 30-scenario holdout, with the prompt locked on 1 Dec (the optimizer was not rerun). Models:
 > GPT-5.6 Luna → GPT-6 Luna, Claude Sonnet 5 as judge, Claude Haiku 4.5 as the simulated user.
-> Each round's best was picked by highest accuracy on the validation set, then lowest cost; the optimizer saw
-> development failures only. To refresh,
-> run `scripts/run_optimization.py all --config default` and copy its output here. A live run
+> Each round's best was picked by highest accuracy on the validation set, then lowest cost. The optimizer is
+> given development failures only (the code reads no other set; the saved climb predates the per-round record
+> `optimizer_provenance`, so the saved files do not show it). On the 30-scenario holdout (one run each, 95% Wilson
+> interval): GPT-5.6 Luna with the current prompt 22/30 (0.56 to 0.86); GPT-6 Luna with the current prompt 28/30
+> (0.79 to 0.98); GPT-6 Luna with the optimized prompt 28/30 (0.79 to 0.98). The optimized prompt did not beat the
+> current prompt on GPT-6 Luna: same accuracy, about 61% higher cost per conversation and 38% higher p50 latency.
+> To refresh, run `scripts/run_optimization.py all --config default` and copy its output here. A live run
 > writes to `data/live_run/` and never overwrites `data/committed_run/`.
 
 Every knob that controls scale (candidates per generation, generation count, patience,

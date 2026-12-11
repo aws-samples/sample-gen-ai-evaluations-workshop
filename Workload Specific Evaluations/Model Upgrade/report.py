@@ -121,6 +121,12 @@ def baseline_summary(source, target, source_name: str, target_name: str) -> str:
             "it differently. That is why a target model often needs prompt optimization before you switch to it.")
 
 
+def _count(c) -> str:
+    """'18/30' passed over the conversations that were scored."""
+    n = c.n_scored if c.n_scored is not None else c.n_sessions
+    return f"{round(c.accuracy * n)}/{n}"
+
+
 def holdout_summary(holdout: dict, verdict: str, source_name: str, target_name: str) -> str:
     """Section 10 text from the holdout numbers: today's setup versus the new model with the optimized
     prompt, on accuracy, cost and p50 latency, then the selection tool's own verdict (a validation-set
@@ -128,17 +134,27 @@ def holdout_summary(holdout: dict, verdict: str, source_name: str, target_name: 
     today, new = holdout["source_current"], holdout["target_locked"]
     lines = [
         f"On the holdout set, today's setup ({source_name}, current prompt) against {target_name} with the optimized prompt:",
-        f"  accuracy        {_delta(today.accuracy, new.accuracy, '', 1, percent=False)}",
+        f"  accuracy        {_delta(today.accuracy, new.accuracy, '', 2, percent=False)}"
+        f" ({_count(today)} -> {_count(new)} conversations passed)",
         f"  cost / convers. {_delta(today.cost_usd_per_session, new.cost_usd_per_session, '', 6)}",
         f"  latency p50 (s) {_delta(today.latency_p50_s, new.latency_p50_s, '', 2)}",
-        f"The selection tool's own verdict (validation set): {verdict}",
     ]
+    same = holdout.get("target_current")
+    if same is not None:     # the prompt's own effect: same model, only the prompt differs
+        lines += [
+            f"On {target_name} alone, current prompt against optimized prompt:",
+            f"  accuracy        {_delta(same.accuracy, new.accuracy, '', 2, percent=False)}"
+            f" ({_count(same)} -> {_count(new)} conversations passed)",
+            f"  cost / convers. {_delta(same.cost_usd_per_session, new.cost_usd_per_session, '', 6)}",
+            f"  latency p50 (s) {_delta(same.latency_p50_s, new.latency_p50_s, '', 2)}",
+        ]
+    lines.append(f"The selection tool's own verdict (validation set): {verdict}")
     n = new.n_sessions
     if n:
         lo, hi = wilson_interval(new.accuracy, n)
         lo0, hi0 = wilson_interval(today.accuracy, today.n_sessions or n)
         overlap = "overlap" if max(lo, lo0) <= min(hi, hi0) else "do not overlap"
-        lines.append(f"With {n} conversations in the set, one conversation moves accuracy by {1 / n:.1f}. The 95% "
+        lines.append(f"With {n} conversations in the set, one conversation moves accuracy by {1 / n:.2f}. The 95% "
                      f"intervals ({lo0:.2f} to {hi0:.2f} today, {lo:.2f} to {hi:.2f} optimized) {overlap}, "
                      "so treat a gap this size as a signal to confirm on a larger set, not as proof.")
     unscored = [(name, r.n_sessions - r.n_scored) for name, r in (("today", today), ("optimized", new))

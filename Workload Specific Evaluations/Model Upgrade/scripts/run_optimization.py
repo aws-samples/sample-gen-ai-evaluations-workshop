@@ -25,8 +25,10 @@ Order and guards (same as the notebook):
   4. trade-offs selection.choose() shows each candidate's trade-offs against today
   5. lock       keep the climb's final best as the final prompt
   6. holdout    the locked prompt and both current setups, once. A lock file with the prompt's
-                hash is written to results_dir before the run; a second holdout run in the same
-                results_dir is refused unless --allow-holdout-rerun is given (and then recorded)
+                hash and the hash of gold_holdout.jsonl is written to results_dir before the run; a second
+                holdout run on the same file in the same results_dir is refused unless
+                --allow-holdout-rerun is given (and then recorded); a lock for another holdout file
+                does not block and is kept under `replaces`
   7. save       results written to results_dir (scores, prompts, failure reasons; the optimizer's feedback log)
   8. teardown   always, even if a step fails (unless --keep)
 

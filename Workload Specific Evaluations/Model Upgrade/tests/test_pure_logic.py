@@ -65,8 +65,16 @@ def test_holdout_summary_states_the_deltas_and_the_verdict():
     holdout = {"source_current": score(accuracy=0.6, cost=0.001763, latency=4.5),
                "target_locked": score(accuracy=0.8, cost=0.001457, latency=10.46)}
     text = holdout_summary(holdout, "No clear winner: a person should weigh it.", "A", "B")
-    assert "0.6 -> 0.8 (+0.2)" in text and "-17%" in text and "+132%" in text
+    assert "0.60 -> 0.80 (+0.20)" in text and "6/10 -> 8/10" in text and "-17%" in text and "+132%" in text
     assert "No clear winner" in text and "95%" in text
+
+
+def test_holdout_summary_compares_the_prompts_on_the_same_model():
+    from report import holdout_summary
+    holdout = {"source_current": score(accuracy=0.7), "target_current": score(accuracy=0.9, cost=0.001, latency=8.0),
+               "target_locked": score(accuracy=0.9, cost=0.0016, latency=11.0)}
+    text = holdout_summary(holdout, "v", "A", "B")
+    assert "On B alone" in text and "0.90 -> 0.90 (+0.00)" in text and "+60%" in text and "+38%" in text
 
 
 def test_holdout_summary_keeps_unknown_unknown():
