@@ -16,8 +16,12 @@ from __future__ import annotations
 
 from strands import Agent, tool
 
-import travel_tools
-from travel_tools import POLICY_RULES, bookings, compose_system_prompt, load_state, reset_state  # noqa: F401 - re-exported: runtime_app and live_run import them from here
+if __package__:      # imported as agent.travel_agent (the notebook, live_run.py)
+    from . import travel_tools
+else:                # imported as travel_agent, from the agent/ folder (the Runtime, the unit tests)
+    import travel_tools
+POLICY_RULES, bookings = travel_tools.POLICY_RULES, travel_tools.bookings
+compose_system_prompt, load_state, reset_state = travel_tools.compose_system_prompt, travel_tools.load_state, travel_tools.reset_state
 
 # The six tools, wrapped for Strands. The functions, mock data and booking state live in
 # travel_tools.py (no Strands import) so the alternative harness can serve the same tools.

@@ -89,3 +89,11 @@ def test_a_restarted_server_keeps_the_bookings(tmp_path):
     asyncio.run(second.call_tool("book_flight", dict(CALLS[3][1])))
     refs = json.loads(Path(p["state_path"]).read_text())["bookings"]
     assert list(refs) == ["FLT-0001", "HTL-0002", "FLT-0003"]
+
+
+def test_the_agent_module_imports_both_ways():
+    """The notebook and live_run.py import `agent.travel_agent`; the Runtime and the other tests import `travel_agent`."""
+    import importlib
+    packaged = importlib.import_module("agent.travel_agent")
+    assert [t.__name__ for t in packaged.ALL_TOOLS] == [t.__name__ for t in strands_side.ALL_TOOLS]
+    assert packaged.POLICY_RULES == strands_side.POLICY_RULES
