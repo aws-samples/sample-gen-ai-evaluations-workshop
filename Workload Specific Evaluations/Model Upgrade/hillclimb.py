@@ -12,7 +12,7 @@ Seams the notebook wires in (so this file has no AWS dependency and is unit-test
 
 `run_hill_climb` only orchestrates: mutate → fan out+score → select → check stop rule.
 
-Two sets, two jobs, every round (the same split as the OpenAI customer-eval package):
+Two sets, two jobs, every round:
   - DEVELOPMENT gives the feedback. The judge reasoning fed to `mutate_fn` comes only
     from each prompt's development failures (`CandidateScore.development`).
   - VALIDATION picks each round's best prompt. A candidate's headline scores
@@ -43,10 +43,14 @@ class CandidateScore:
     accuracy: float                                   # session-level goal-completion rate
     criterion_pass_rates: dict[str, float] = field(default_factory=dict)
     judge_reasoning: list[str] = field(default_factory=list)
-    latency_p50_s: float | None = None                # per-session, whole multi-turn conversation
+    latency_p50_s: float | None = None                # per-session, whole multi-turn conversation; None = unknown
     latency_p95_s: float | None = None
-    cost_usd_per_session: float | None = None
+    cost_usd_per_session: float | None = None         # mean over sessions that reported usage; None = unknown, not zero
     n_sessions: int = 0
+    # How many of the n_sessions conversations were scored (the judge or the traces can fail), and
+    # how many reported their token usage. None = not recorded (results saved before these existed).
+    n_scored: int | None = None
+    n_cost_known: int | None = None
     label: str = ""                                   # short name for tables, e.g. "g2-c3: ..."
     # The same prompt's DEVELOPMENT score. Its judge_reasoning is the only feedback
     # the optimizer sees; the headline fields above are the VALIDATION scores.
@@ -68,6 +72,8 @@ class HillClimbResult:
     baseline: CandidateScore                          # the seed prompt, scored on the target model
     generations: list[Generation]
     stopped_reason: str
+    # What the optimizer was shown each round (scenario ids and failure texts); see optimizer.py.
+    optimizer_provenance: list = field(default_factory=list)
 
     @property
     def best(self) -> CandidateScore:

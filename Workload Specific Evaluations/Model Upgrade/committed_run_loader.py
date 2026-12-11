@@ -34,6 +34,8 @@ def _candidate(d: dict, prompt: str = "", label: str = "") -> CandidateScore:
         latency_p95_s=d.get("latency_p95_s"),
         cost_usd_per_session=d.get("cost_usd_per_session"),
         n_sessions=d.get("n_sessions", 0),
+        n_scored=d.get("n_scored"),
+        n_cost_known=d.get("n_cost_known"),
         label=label,
     )
 

@@ -1,20 +1,20 @@
-# Reused workload + scoring (same stack as the Chatbot module)
-strands-agents
-strands-agents-evals
-deepeval
+# Workload and scoring (same stack as the Chatbot module)
+strands-agents>=1.65.0
+strands-agents-evals>=1.10.0
 
-# AWS + AgentCore SDK (Runtime, Gateway, Evaluations)
-# Pinned to the versions this module was built and smoke-tested against.
+# AWS and AgentCore SDK (Runtime, Gateway, Evaluations)
 boto3>=1.43.119          # exposes bedrock-agentcore-control (CreateGateway + inference targetConfiguration)
-bedrock-agentcore==1.25.0
+bedrock-agentcore==1.25.0   # pinned to the version this module was built and smoke-tested against
 
-# Source model (OpenAI first-party, GPT-4.1) — routed via the Gateway inference target
+# Model client used through the Gateway (Responses and Chat Completions)
 openai>=3.39.0
+httpx
 
 # Notebook
-ipywidgets
-matplotlib
 pandas
+
+# Tests (offline, no AWS): `python -m pytest tests`
+pytest
 
 # --- AgentCore CLI (installed separately, not a pip package) ---------------
 # The single inference Gateway is provisioned via boto3 bedrock-agentcore-control

@@ -18,7 +18,10 @@ evaluator construct always sends `temperature: 0`, which Claude Sonnet 5 rejects
 """
 from __future__ import annotations
 
+import json
 import time
+import uuid
+from pathlib import Path
 
 RUBRIC_F1_NO_INVENTED_FLIGHTS = (
     "Binary check: does the agent reference ANY flight that was NOT returned by "
@@ -69,6 +72,14 @@ RATING_SCALE = {"categorical": [
     {"label": "FAIL", "definition": "The check is not met."},
 ]}
 NAME_PREFIX = "ModelUpgrade_"
+# What this run created: {"suffix": "<6 hex>", "ids": {check: evaluatorId}}. Evaluator names carry the
+# suffix (`ModelUpgrade_<suffix>_<check>`), so two people in one account never share or delete each
+# other's evaluators, and teardown deletes only the ids recorded here. Not committed.
+RECORD_PATH = Path(__file__).resolve().parent / ".created.json"
+
+
+def _record() -> dict:
+    return json.loads(RECORD_PATH.read_text()) if RECORD_PATH.exists() else {}
 
 
 def evaluator_config(name: str, judge_model_id: str) -> dict:
@@ -82,22 +93,20 @@ def evaluator_config(name: str, judge_model_id: str) -> dict:
 
 
 def ensure_evaluators(control_client, judge_model_id: str) -> dict[str, str]:
-    """Create the four evaluators, or update them if they exist. Returns {check: evaluatorId}."""
-    existing = {}
-    for page in control_client.get_paginator("list_evaluators").paginate():
-        for e in page["evaluators"]:
-            existing[e["evaluatorName"]] = e["evaluatorId"]
-    ids = {}
+    """Create this run's four evaluators, or update them if they exist. Returns {check: evaluatorId}.
+    Every id is written to RECORD_PATH the moment it exists, so a failure halfway still tears down."""
+    record = _record()
+    suffix = record.setdefault("suffix", uuid.uuid4().hex[:6])
+    ids = record.setdefault("ids", {})
     for name in EVALUATOR_INSTRUCTIONS:
-        full_name = NAME_PREFIX + name
         config = evaluator_config(name, judge_model_id)
-        if full_name in existing:
-            ids[name] = existing[full_name]
+        if name in ids:
             control_client.update_evaluator(evaluatorId=ids[name], level="SESSION", evaluatorConfig=config)
         else:
             ids[name] = control_client.create_evaluator(
-                evaluatorName=full_name, level="SESSION", evaluatorConfig=config,
+                evaluatorName=f"{NAME_PREFIX}{suffix}_{name}", level="SESSION", evaluatorConfig=config,
                 description="Model Upgrade module: " + name)["evaluatorId"]
+        RECORD_PATH.write_text(json.dumps(record, indent=2))
     for evaluator_id in ids.values():
         for _ in range(30):
             if control_client.get_evaluator(evaluatorId=evaluator_id)["status"] == "ACTIVE":
@@ -105,15 +114,26 @@ def ensure_evaluators(control_client, judge_model_id: str) -> dict[str, str]:
             time.sleep(2)
         else:
             raise RuntimeError(f"Evaluator {evaluator_id} did not become ACTIVE")
-    return ids
+    return dict(ids)
 
 
 def delete_evaluators(control_client) -> list[str]:
-    """Delete every evaluator this module created (by name prefix)."""
-    deleted = []
-    for page in control_client.get_paginator("list_evaluators").paginate():
-        for e in page["evaluators"]:
-            if e["evaluatorName"].startswith(NAME_PREFIX):
-                control_client.delete_evaluator(evaluatorId=e["evaluatorId"])
-                deleted.append(e["evaluatorName"])
+    """Delete the evaluators this run recorded (and only those). An id that is already gone counts as done.
+    The record is removed once every id is deleted; if one fails it is kept, so a retry finishes the rest."""
+    record = _record()
+    suffix, ids = record.get("suffix", ""), record.get("ids", {})
+    deleted, errors = [], []
+    for name, evaluator_id in list(ids.items()):
+        try:
+            control_client.delete_evaluator(evaluatorId=evaluator_id)
+        except Exception as e:  # noqa: BLE001
+            if "ResourceNotFound" not in type(e).__name__ + str(e):
+                errors.append(f"{name}: {e}")
+                continue
+        deleted.append(f"{NAME_PREFIX}{suffix}_{name}")
+        ids.pop(name)
+    if errors:
+        RECORD_PATH.write_text(json.dumps(record, indent=2))
+        raise RuntimeError("could not delete evaluators: " + "; ".join(errors))
+    RECORD_PATH.unlink(missing_ok=True)
     return deleted

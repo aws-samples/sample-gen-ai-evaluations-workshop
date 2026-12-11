@@ -14,6 +14,7 @@ agent code and this client stay the same.
 from __future__ import annotations
 
 import os
+
 import boto3
 import httpx
 from botocore.auth import SigV4Auth
@@ -21,7 +22,7 @@ from botocore.awsrequest import AWSRequest
 
 SIGNING_SERVICE = "bedrock-agentcore"
 GATEWAY_URL_ENV = "MODEL_UPGRADE_GATEWAY_URL"   # optional override of the Gateway URL
-MAX_RETRIES = 6   # retries with backoff on 429 / 5xx, so a brief model-side outage doesn't end a conversation
+MAX_RETRIES = 3   # retries with backoff on 429 / 5xx, so a brief model-side outage doesn't end a conversation (each try waits up to the 120 s timeout)
 
 
 class SigV4(httpx.Auth):
@@ -54,7 +55,8 @@ def gateway_base_url() -> str:
 
 
 def sync_client(region: str, base_url: str | None = None):
-    """A plain OpenAI client (Chat Completions) for one-off calls, e.g. the optimizer."""
+    """A plain OpenAI client (Chat Completions) for one-off calls, e.g. the optimizer.
+    Use it as `with sync_client(region) as client:` so its connection pool is closed."""
     from openai import OpenAI
     return OpenAI(base_url=base_url or gateway_base_url(), api_key="unused-signed-with-sigv4",
                   max_retries=MAX_RETRIES, http_client=httpx.Client(auth=SigV4(region), timeout=120))

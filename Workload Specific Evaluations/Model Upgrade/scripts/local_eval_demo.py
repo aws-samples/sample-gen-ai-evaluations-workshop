@@ -18,7 +18,6 @@ Only needs `bedrock-agentcore` installed (no AWS calls, no credentials).
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 

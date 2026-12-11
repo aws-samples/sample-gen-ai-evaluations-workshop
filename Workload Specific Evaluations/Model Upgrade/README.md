@@ -247,9 +247,40 @@ Every failed check comes with the judge's reasoning. On the development set, tha
 the optimizer's feedback.
 
 Alongside accuracy, every candidate reports **latency** (per-turn and per-session) and
-**cost** (token spend × model price), so the final recommendation can show the upgrade is
-the same or better on all three axes — not just accuracy. Because the task is multi-turn,
-latency and cost are measured across the whole conversation, not a single call.
+**cost** (token spend × model price), so the result can show whether the upgrade is the same
+or better on all three axes, not just accuracy. Because the task is multi-turn, latency and
+cost are measured across the whole conversation, not a single call.
+
+- **Latency** is the sum of the agent's per-turn time measured inside the Runtime, which includes
+  the Gateway and model time. It leaves out the simulated user, trace ingestion and the judge.
+  The tables show the median (p50); with 10 conversations the 95th percentile is just the slowest one.
+- **Cost** covers the agent's tokens only (not the judge, the simulated user or the optimizer).
+  A reply that reports no token usage gives an *unknown* cost, never zero.
+- **Scored versus unscored.** A conversation can fail to score because its traces or the judge failed,
+  which is not the agent's fault. Each score stores how many conversations were scored (`n_scored`)
+  and how many reported cost (`n_cost_known`). `selection.choose()` will not pick a candidate when
+  fewer than 80% were scored or when cost or latency is unknown; it says why and leaves the call to a person.
+
+### What a run records and guards
+
+- **Preflight.** `live_run.setup()` ends with one short two-turn conversation per model (source,
+  target, optimizer) so a bad model id, a missing permission or a reply without token usage stops the
+  run before the paid part. The OpenAI first-party path also checks `OPENAI_API_KEY` and the model
+  list in `gateway/target-openai.json` before any resource is created.
+- **Optimizer feedback is development-only, and recorded.** Each round, the scenario ids and failure
+  texts the optimizer was shown are saved in `generations.json` (`optimizer_provenance`). The run stops
+  if any of that text names a validation or holdout scenario.
+- **The holdout runs once.** Before the holdout starts, `holdout-lock.json` is written to the results
+  folder with the hash of the locked prompt. A second holdout run in that folder is refused unless you
+  pass `--allow-holdout-rerun`; the rerun is recorded in `holdout.json`.
+- **Small sets.** Each set has 10 conversations, so one conversation moves accuracy by 0.1. The notebook
+  prints a 95% interval next to the holdout numbers. Use the numbers to learn the method; use more
+  scenarios per set for a real decision.
+- **Gold-set check.** `python scripts/validate_gold_sets.py` checks the gold files' keys, that scenario names
+  are unique across sets, that every `expected_assertion` is filled in, and lists pairs of scenarios in
+  different sets that are nearly the same text once digits and capitalised place names are removed (a
+  city swap is not a new scenario). The near-duplicate check is a warning by default;
+  `GOLD_VALIDATOR_STRICT=1` makes it fail.
 
 ---
 
@@ -260,7 +291,7 @@ managed **Advanced Prompt Optimization (AdvPO)** job. This module builds its own
 hill-climbing loop instead, for reasons that are specific to a cross-provider migration:
 
 - **AdvPO optimizes for Bedrock-hosted models only.** A migration whose *source* is a
-  first-party third-party model (GPT-4.1 on OpenAI) cannot be driven end-to-end by a
+  first-party third-party model (for example one served by OpenAI itself) cannot be driven end-to-end by a
   Bedrock-only optimizer.
 - **We want the judge's reasoning in the loop.** Hill climbing here is *informed* mutation —
   the optimizer reads why the current best prompt lost points and targets those failures.
@@ -278,12 +309,12 @@ complementary, not redundant.
 ```
 Model Upgrade/
 ├── README.md                              # This file
-├── NN Model Upgrade Evaluation.ipynb      # The module (lead notebook)
+├── 01 Model Upgrade Evaluation.ipynb      # The module (lead notebook)
 ├── requirements.txt
 ├── model_config.py                        # source/target model IDs, pricing, region, fan-out knobs (judge model read from the shared Foundational Evaluations/model_config.py)
 ├── hillclimb.py                           # the climb: development feedback, validation picks, stop rule, results objects
 ├── optimizer.py                           # the optimizer model's meta prompt (business rules shown as fixed)
-├── selection.py                           # weigh candidates against today (trade-off table); lock the pick for the holdout run
+├── selection.py                           # weigh candidates against today (trade-off table); refuses to pick on unscored or unmeasured results
 ├── gold_data.py                           # load a gold set and fill in its relative dates
 ├── committed_run_loader.py                # read the saved results into the same objects a live run returns
 ├── live_run.py                            # the live steps on AgentCore (setup, baseline, climb, holdout, save, teardown)
@@ -292,19 +323,22 @@ Model Upgrade/
 ├── agent/                                 # the travel-booking agent packaged for AgentCore Runtime
 │   ├── travel_agent.py                    # the Chatbot workload: tools, mock data, editable prompt + fixed rules
 │   ├── runtime_app.py                     # AgentCore Runtime entry point (one session per conversation)
-│   └── gateway_client.py                  # SigV4-signed model client through the Gateway (Responses API)
+│   ├── gateway_client.py                  # SigV4-signed model client through the Gateway (Responses API)
+│   └── payload.py                         # request checks for the Runtime entry point (required fields, Gateway host allowlist)
 ├── agentcore/                             # AgentCore CLI project config for the Runtime deploy
 ├── evaluators/                            # the four AgentCore LLM-as-a-judge evaluators (goal success + three rubrics)
 ├── data/
 │   ├── gold_development.jsonl             # 10 scenarios: tuning (the optimizer sees these failures)
 │   ├── gold_validation.jsonl              # 10 scenarios: choosing the winner
 │   ├── gold_holdout.jsonl                 # 10 scenarios: the final answer, run once
-│   ├── gold_scenarios.jsonl               # the module's original 10 scenarios, kept for reference
+│   ├── gold_scenarios.jsonl               # the module's original 10 scenarios; not read by any code (kept for reference)
 │   └── committed_run/                     # saved results the notebook loads: baseline, generations, holdout
 └── scripts/
     ├── run_optimization.py                # end-to-end driver for a full (turned-up) run
     ├── e2e_smoke_test.py                  # throwaway Runtime + Observability + Evaluations check
-    └── local_eval_demo.py                 # grade sessions in memory with a code-based evaluator; no AWS
+    ├── local_eval_demo.py                 # grade sessions in memory with a code-based evaluator; no AWS
+    └── validate_gold_sets.py              # schema check and cross-set near-duplicate check for the gold files
+tests/                                     # offline unit tests (mocked AWS): python -m pytest tests
 ```
 
 **Scenario files** (`data/gold_*.jsonl`): one scenario per line. Dates are written relative to
@@ -313,8 +347,6 @@ message (`input`) and pass rule (`expected_assertion`), a scenario can have a `u
 (instructions for the simulated user) and an `initial_state` (bookings that exist before the
 conversation starts).
 
-> Final file names/numbers are set when the notebook lands. `NN` is the next module number
-> in the Workload Specific Evaluations README.
 
 ---
 
@@ -344,7 +376,7 @@ to use it in anger.
 ## Prerequisites
 
 - AWS account with Amazon Bedrock access and the target model enabled (defaults to
-  `us-east-1`)
+  `us-east-1`; the one Region setting is `AWS_REGION` in `model_config.py`, used by every script)
 - AgentCore CLI and CDK bootstrap (see the [AgentCore](../../Framework%20Specific%20Evaluations/AgentCore/)
   module for the install + bootstrap steps the Gateway/Runtime scaffolding reuses)
 - Optional: an OpenAI API key, only if you add the OpenAI first-party example target
@@ -358,7 +390,20 @@ to use it in anger.
 Each hill-climbing generation invokes the agent (many sessions × multi-turn conversations)
 and the judge (per session). A full turned-up run is real inference spend on both the source
 and target providers; the committed results exist so you can learn the loop without paying
-for it. Run the Gateway/Runtime cleanup helper after the module to remove deployed resources.
+for it. Run the Gateway/Runtime cleanup (`live_run.teardown(...)`, which the notebook's last cell and
+`scripts/run_optimization.py` call) after the module to remove deployed resources. It is safe to run
+again: whatever is already gone counts as done, and anything that could not be removed is kept in the
+record (`gateway/.teardown.json`, `evaluators/.created.json`) and listed at the end.
+
+What cleanup removes: the Runtime stack (`AgentCore-ModelUpgrade-default`), the Gateway and its targets,
+the Gateway IAM role (only if this module created it: it carries the tag `created-by=model-upgrade-module`,
+and a role of the same name without that tag is never changed or deleted), the OpenAI credential
+provider, and the AgentCore evaluators this run created. What it leaves, because other things may
+share it: the CloudWatch log groups the Runtime wrote (`/aws/bedrock-agentcore/runtimes/...`), the CDK
+bootstrap stack and its S3/ECR assets, and anything an earlier version of this module created without
+the tag or the per-run evaluator name (`ModelUpgrade_goal_success` and so on): remove those by hand if you
+no longer need them. If the Runtime stack is stuck in `ROLLBACK_COMPLETE` or `CREATE_FAILED`, cleanup
+prints the exact `aws cloudformation delete-stack` command to run.
 
 > Cost note: even a "small" local optimization run accumulates real token spend at volume on
 > both providers. Treat the committed run as the default and turn fan-out up deliberately.

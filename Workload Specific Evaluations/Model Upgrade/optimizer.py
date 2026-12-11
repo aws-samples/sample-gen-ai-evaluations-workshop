@@ -130,3 +130,21 @@ def make_mutate_fn(complete: Callable[[str], str], protected_rules: str = "(none
         return candidates
 
     return mutate
+
+
+def feedback_provenance(round_index: int, judge_reasoning: list[str], development: list[str],
+                        other_sets: dict[str, list[str]]) -> dict:
+    """What the optimizer is about to be shown, as a record, after checking it is development-only.
+
+    Each failure text names its scenario ("<check>: failed <scenario>: <why>"). The record lists the
+    scenario ids found in the texts and the texts themselves. Raises ValueError if any text names a
+    scenario of another set (validation, holdout), which would let the optimizer tune towards the
+    scores that choose or report the winner."""
+    for text in judge_reasoning:
+        for split, names in other_sets.items():
+            for name in names:
+                if f"failed {name}:" in text:
+                    raise ValueError(f"optimizer feedback for round {round_index} names {split} scenario "
+                                     f"{name!r}; only development failures may be shown")
+    ids = sorted({name for text in judge_reasoning for name in development if f"failed {name}:" in text})
+    return {"round": round_index, "scenario_ids": ids, "failure_texts": list(judge_reasoning)}

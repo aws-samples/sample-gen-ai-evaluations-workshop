@@ -1,0 +1,244 @@
+"""Selection, report text, optimizer provenance, request checks, evaluator bookkeeping and the gold-set validator."""
+import json
+import sys
+from unittest import mock
+
+import pytest
+
+from conftest import MODULE, client_error
+from hillclimb import CandidateScore
+from selection import choose
+
+sys.path.insert(0, str(MODULE / "agent"))
+sys.path.insert(0, str(MODULE / "scripts"))
+
+
+def score(accuracy=0.8, cost=0.001, latency=5.0, n=10, scored=10, **kw):
+    return CandidateScore(prompt="p", accuracy=accuracy, cost_usd_per_session=cost, latency_p50_s=latency,
+                          n_sessions=n, n_scored=scored, **kw)
+
+
+# --- selection (unscored and unknown values) --------------------------------------
+
+def test_a_clear_improvement_is_still_picked():
+    c = choose({"new": score(accuracy=0.9, cost=0.0008, latency=4.0)}, current=score(), min_quality=0.7)
+    assert c.winner_label == "new"
+
+
+def test_unknown_cost_is_never_picked_and_says_why():
+    c = choose({"new": score(accuracy=0.9, cost=None)}, current=score(), min_quality=0.7)
+    assert c.winner_label is None
+    assert c.verdicts[0].outcome == "needs a person" and "cost was not measured" in c.verdicts[0].reason
+
+
+def test_too_few_scored_conversations_is_never_picked():
+    c = choose({"new": score(accuracy=0.9, cost=0.0005, latency=3.0, scored=6)}, current=score(), min_quality=0.7)
+    assert c.winner_label is None and "6 of 10" in c.verdicts[0].reason
+
+
+def test_exactly_the_minimum_scored_fraction_is_accepted():
+    c = choose({"new": score(accuracy=0.9, cost=0.0005, latency=3.0, scored=8)}, current=score(), min_quality=0.7)
+    assert c.winner_label == "new"
+
+
+def test_untrustworthy_current_setup_blocks_every_pick():
+    c = choose({"new": score(accuracy=0.9)}, current=score(cost=None), min_quality=0.7)
+    assert c.winner_label is None and "not trustworthy" in c.summary
+
+
+def test_scores_saved_before_the_counts_existed_are_still_usable():
+    old = CandidateScore(prompt="p", accuracy=0.9, cost_usd_per_session=0.0005, latency_p50_s=3.0, n_sessions=10)
+    assert choose({"new": old}, current=score(), min_quality=0.7).winner_label == "new"
+
+
+def test_committed_run_still_ends_in_no_clear_winner():
+    from committed_run_loader import load_committed_baseline, load_committed_hill_climb
+    base, result = load_committed_baseline(), load_committed_hill_climb()
+    c = choose({x.label: x for x in result.all_candidates}, current=base["source"]["validation"], min_quality=0.7)
+    assert c.summary.startswith("No clear winner")
+
+
+# --- report text ------------------------------------------------------------------
+
+def test_holdout_summary_states_the_deltas_and_the_verdict():
+    from report import holdout_summary
+    holdout = {"source_current": score(accuracy=0.6, cost=0.001763, latency=4.5),
+               "target_locked": score(accuracy=0.8, cost=0.001457, latency=10.46)}
+    text = holdout_summary(holdout, "No clear winner: a person should weigh it.", "A", "B")
+    assert "0.6 -> 0.8 (+0.2)" in text and "-17%" in text and "+132%" in text
+    assert "No clear winner" in text and "95%" in text
+
+
+def test_holdout_summary_keeps_unknown_unknown():
+    from report import holdout_summary
+    holdout = {"source_current": score(cost=None), "target_locked": score(scored=7)}
+    text = holdout_summary(holdout, "v", "A", "B")
+    assert "unknown" in text and "unscored" in text
+
+
+def test_wilson_interval_for_eight_of_ten():
+    from report import wilson_interval
+    lo, hi = wilson_interval(0.8, 10)
+    assert (round(lo, 2), round(hi, 2)) == (0.49, 0.94)
+
+
+def test_baseline_summary_follows_the_numbers():
+    from report import baseline_summary
+    assert "lower on B (0.5) than on A (0.6)" in baseline_summary(score(0.6), score(0.5), "A", "B")
+    assert "higher" in baseline_summary(score(0.5), score(0.6), "A", "B")
+
+
+# --- optimizer provenance ---------------------------------------------------------
+
+def test_feedback_provenance_records_scenarios_and_texts():
+    from optimizer import feedback_provenance
+    reasons = ["goal_success: passed 2/3.", "goal_success: failed dev-a: no refund rule", "F6: failed dev-b: off topic"]
+    rec = feedback_provenance(2, reasons, ["dev-a", "dev-b", "dev-c"], {"validation": ["val-a"], "holdout": ["hold-a"]})
+    assert rec == {"round": 2, "scenario_ids": ["dev-a", "dev-b"], "failure_texts": reasons}
+
+
+@pytest.mark.parametrize("leak", ["goal_success: failed val-a: x", "F1: failed hold-a: y"])
+def test_feedback_from_another_set_is_refused(leak):
+    from optimizer import feedback_provenance
+    with pytest.raises(ValueError, match="only development"):
+        feedback_provenance(1, [leak], ["dev-a"], {"validation": ["val-a"], "holdout": ["hold-a"]})
+
+
+# --- request checks in the Runtime entry point ------------------------------------
+
+GOOD_URL = "https://gw-abc123.gateway.bedrock-agentcore.us-east-1.amazonaws.com/inference/v1"
+
+
+def test_valid_requests_pass():
+    from payload import validate
+    assert validate({"action": "start", "model": "m", "editable_prompt": "p", "message": "hi", "gateway_url": GOOD_URL},
+                    "us-east-1") is None
+    assert validate({"action": "turn", "message": "hi"}, "us-east-1") is None
+
+
+@pytest.mark.parametrize("payload", [None, [], {}, {"action": "jump"}, {"action": "turn"}, {"action": "turn", "message": " "},
+                                     {"action": "start", "message": "hi"}])
+def test_malformed_requests_get_an_error_message(payload):
+    from payload import validate
+    assert isinstance(validate(payload, "us-east-1"), str)
+
+
+@pytest.mark.parametrize("url", ["https://evil.example.com/inference/v1", "http://gw.gateway.bedrock-agentcore.us-east-1.amazonaws.com",
+                                 "https://gw.gateway.bedrock-agentcore.us-west-2.amazonaws.com/inference/v1",
+                                 "https://gw.gateway.bedrock-agentcore.us-east-1.amazonaws.com.evil.com/x",
+                                 "https://evil.com/?https://gw.gateway.bedrock-agentcore.us-east-1.amazonaws.com", 7])
+def test_gateway_url_outside_the_allowlist_is_refused(url):
+    from payload import validate
+    problem = validate({"action": "turn", "message": "hi", "gateway_url": url}, "us-east-1")
+    assert problem and "gateway_url" in problem
+
+
+# --- evaluators: per-run names, delete only what was recorded ---------------------
+
+@pytest.fixture
+def ev(tmp_path, monkeypatch):
+    from evaluators import custom_evaluators as e
+    monkeypatch.setattr(e, "RECORD_PATH", tmp_path / ".created.json")
+    monkeypatch.setattr(e.time, "sleep", lambda s: None)
+    return e
+
+
+def control(created):
+    c = mock.Mock()
+    c.create_evaluator.side_effect = lambda **kw: created.append(kw["evaluatorName"]) or {"evaluatorId": f"id-{len(created)}"}
+    c.get_evaluator.return_value = {"status": "ACTIVE"}
+    return c
+
+
+def test_evaluator_names_carry_a_per_run_suffix_and_ids_are_recorded(ev):
+    names = []
+    ids = ev.ensure_evaluators(control(names), "judge-model")
+    assert len(ids) == 4 and all(n.startswith("ModelUpgrade_") and n.count("_") >= 2 for n in names)
+    suffix = json.loads(ev.RECORD_PATH.read_text())["suffix"]
+    assert all(f"_{suffix}_" in n for n in names)
+    names2 = []
+    assert ev.ensure_evaluators(control(names2), "judge-model") == ids      # same run: updated, not duplicated
+    assert names2 == []
+
+
+def test_two_runs_do_not_share_names(ev):
+    a, b = [], []
+    ev.ensure_evaluators(control(a), "m")
+    ev.RECORD_PATH.unlink()
+    ev.ensure_evaluators(control(b), "m")
+    assert not set(a) & set(b)
+
+
+def test_delete_removes_only_recorded_ids_and_not_other_evaluators(ev):
+    ev.ensure_evaluators(control([]), "m")
+    c = mock.Mock()
+    c.get_paginator.side_effect = AssertionError("must not list and delete by name")
+    deleted = ev.delete_evaluators(c)
+    assert len(deleted) == 4 and c.delete_evaluator.call_count == 4
+    assert not ev.RECORD_PATH.exists()
+
+
+def test_delete_treats_already_gone_as_done_and_keeps_the_record_on_other_errors(ev):
+    ev.ensure_evaluators(control([]), "m")
+    c = mock.Mock()
+    c.delete_evaluator.side_effect = [client_error("ResourceNotFoundException"), None, None, client_error("ThrottlingException")]
+    with pytest.raises(RuntimeError, match="could not delete"):
+        ev.delete_evaluators(c)
+    assert len(json.loads(ev.RECORD_PATH.read_text())["ids"]) == 1       # only the throttled one is left to retry
+
+
+def test_delete_with_no_record_does_nothing(ev):
+    assert ev.delete_evaluators(mock.Mock()) == []
+
+
+# --- gold-set validator -----------------------------------------------------------
+
+def row(name, text, assertion="PASS if it books the hotel."):
+    return {"name": name, "input": text, "expected_assertion": assertion, "metadata": {}}
+
+
+def test_city_swap_across_sets_is_flagged():
+    import validate_gold_sets as v
+    sets = {"development": [row("a-seattle", "Switch my hotel in Seattle from {today+3} to {today+5}, I am Alex Kim.")],
+            "validation": [row("a-boston", "Switch my hotel in Boston from {today+4} to {today+6}, I am Sam Lee.")],
+            "holdout": []}
+    assert len(v.near_duplicates(sets)) == 1
+
+
+def test_different_requests_are_not_flagged_and_same_set_pairs_are_ignored():
+    import validate_gold_sets as v
+    sets = {"development": [row("a", "Cancel my flight please, the booking number is below.", "PASS if cancelled."),
+                            row("a2", "Cancel my flight please, the booking number is below.", "PASS if cancelled.")],
+            "validation": [row("b", "Find me the cheapest hotel with a pool near the beach.", "PASS if it recommends one.")],
+            "holdout": []}
+    assert v.near_duplicates(sets) == []
+
+
+def test_schema_problems_are_errors():
+    import validate_gold_sets as v
+    sets = {"development": [row("dup", "x"), {"name": "no-keys"}],
+            "validation": [row("dup", "y", assertion="  ")], "holdout": []}
+    text = " | ".join(v.check_schema(sets))
+    assert "missing key" in text and "expected_assertion is empty" in text and "name also used" in text
+
+
+def test_committed_sets_pass_the_schema_check_and_are_flagged_as_near_duplicates():
+    import validate_gold_sets as v
+    sets, errors = v.load()
+    assert errors == [] and v.check_schema(sets) == []
+    assert len(v.near_duplicates(sets)) > 0        # the committed holdout is a city swap of the other sets
+
+
+def test_strict_mode_turns_the_warning_into_a_failure(monkeypatch):
+    import validate_gold_sets as v
+    monkeypatch.delenv("GOLD_VALIDATOR_STRICT", raising=False)
+    assert v.main() == 0
+    monkeypatch.setenv("GOLD_VALIDATOR_STRICT", "1")
+    assert v.main() == 1
+
+
+def test_short_verdict_lists_names_not_change_descriptions():
+    from report import short_verdict
+    c = choose({"g1-c1: a very long description of a change": score(accuracy=0.9, cost=0.002)}, current=score(), min_quality=0.7)
+    text = short_verdict(c)
+    assert "g1-c1" in text and "very long description" not in text

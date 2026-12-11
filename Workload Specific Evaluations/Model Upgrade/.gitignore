@@ -1,6 +1,7 @@
 # Resolved gateway IDs / endpoints + teardown manifest (account-specific, not for commit)
 gateway/.resolved.json
 gateway/.teardown.json
+evaluators/.created.json
 .venv/
 
 # Local run artifacts

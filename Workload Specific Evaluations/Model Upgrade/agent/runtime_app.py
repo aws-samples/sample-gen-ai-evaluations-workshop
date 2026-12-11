@@ -26,6 +26,7 @@ from bedrock_agentcore.runtime import BedrockAgentCoreApp
 
 import travel_agent as ta
 from gateway_client import gateway_model
+from payload import validate
 
 app = BedrockAgentCoreApp()
 REGION = os.environ.get("AWS_REGION", "us-east-1")
@@ -33,7 +34,6 @@ MAX_SESSIONS = 32
 
 _sessions: OrderedDict[str, dict] = OrderedDict()
 _lock = threading.Lock()
-
 
 
 def _tool_calls(messages: list, start: int) -> list[dict]:
@@ -70,6 +70,9 @@ def _start(session_id: str, payload: dict) -> dict:
 
 @app.entrypoint
 def invoke(payload, context):
+    problem = validate(payload, REGION)
+    if problem:
+        return {"error": problem}
     session_id = getattr(context, "session_id", None) or payload.get("session_id") or "local"
     if payload.get("action") == "start":
         session = _start(session_id, payload)

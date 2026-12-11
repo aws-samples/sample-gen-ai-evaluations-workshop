@@ -13,7 +13,7 @@ apply.
 from __future__ import annotations
 
 import importlib.util
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path as _SharedPath
 
 
@@ -69,7 +69,7 @@ class ModelSpec:
 # inference profiles in us-east-1, from the AWS Price List API (service AmazonBedrockFoundationModels,
 # usage types *_input_tokens_standard / *_output_tokens_standard), checked 2026-11-23. Prices
 # vary by region and change over time: re-check before you trust a cost figure. The OpenAI
-# first-party and Azure examples are still placeholders.
+# first-party and Azure examples are placeholders.
 
 # --- The migration pair -----------------------------------------------------
 # The source, target and optimizer models below are the subject of this module (the
@@ -109,7 +109,7 @@ EXAMPLE_SOURCE_OPENAI_1P = ModelSpec(
     label="GPT-4.1 (OpenAI first-party)",
     model_id="gpt-4.1",
     provider="openai",       # -> gateway/target-openai.json (endpoint https://api.openai.com)
-    price_in_per_1m=2.00,    # PLACEHOLDER — verify against https://openai.com/api/pricing/
+    price_in_per_1m=2.00,    # PLACEHOLDER: check the current OpenAI price before you trust a cost figure
     price_out_per_1m=8.00,   # PLACEHOLDER
 )
 EXAMPLE_SOURCE_AZURE_OPENAI = ModelSpec(

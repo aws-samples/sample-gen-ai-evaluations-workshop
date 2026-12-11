@@ -25,7 +25,10 @@ How one scenario runs (live):
 """
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -39,6 +42,7 @@ from pathlib import Path
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError
 
 import model_config as mc
 from evaluators.custom_evaluators import EVALUATOR_INSTRUCTIONS, delete_evaluators, ensure_evaluators
@@ -51,6 +55,10 @@ CONFIG_PATH = AGENTCORE_DIR / "agentcore.json"
 TARGETS_PATH = AGENTCORE_DIR / "aws-targets.json"
 STATE_PATH = AGENTCORE_DIR / ".cli" / "deployed-state.json"
 GATEWAY_RESOLVED = MODULE_ROOT / "gateway" / ".resolved.json"
+GATEWAY_RECORD = MODULE_ROOT / "gateway" / ".teardown.json"    # what setup_gateway.py created
+POLICY_TEMPLATE = AGENTCORE_DIR / "gateway-invoke-policy.json"            # committed, with placeholders
+POLICY_PATH = AGENTCORE_DIR / "gateway-invoke-policy.generated.json"      # written by setup(), not committed
+STACK_NAME = "AgentCore-ModelUpgrade-default"                          # AgentCore-<project>-<target>
 RUNTIME_NAME = "TravelAgent"
 TARGET_NAME = "default"
 
@@ -69,14 +77,47 @@ def _agentcore(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(command, cwd=MODULE_ROOT, check=True, stdin=subprocess.DEVNULL)
 
 
+def _openai_models_in_run() -> list:
+    return [m for m in (mc.SOURCE_MODEL, mc.TARGET_MODEL, mc.OPTIMIZER_MODEL) if m.provider == "openai"]
+
+
+def _check_before_creating(openai_models: list) -> None:
+    """Fail early, before anything billable exists, on the mistakes that would otherwise show up
+    halfway through setup: no OpenAI key, or an OpenAI model the target does not list."""
+    if not openai_models:
+        return
+    if not os.environ.get("OPENAI_API_KEY"):
+        raise RuntimeError("This run uses an OpenAI first-party model, so OPENAI_API_KEY must be set "
+                           "(it is stored in the Gateway's credential provider, never in a file). Nothing was created.")
+    listed = json.loads((MODULE_ROOT / "gateway" / "target-openai.json").read_text())
+    served = {m["model"] for op in listed["targetConfiguration"]["inference"]["provider"]["operations"]
+              for m in op["models"]}
+    missing = sorted({m.model_id for m in openai_models} - served)
+    if missing:
+        raise RuntimeError(f"gateway/target-openai.json does not list {', '.join(missing)}. Add the model there "
+                           "(for both operations), or pick one it lists: " + ", ".join(sorted(served)))
+
+
+def _write_invoke_policy(account: str, gateway_id: str) -> None:
+    """The Runtime role may invoke this one Gateway: real account, Region and gateway id.
+    Written from the committed template; the generated file is not committed."""
+    text = POLICY_TEMPLATE.read_text()
+    text = text.replace("REGION", mc.AWS_REGION).replace("ACCOUNT_ID", account).replace("GATEWAY_ID", gateway_id)
+    POLICY_PATH.write_text(text)
+
+
 def setup(run_config) -> dict:
     """Create the Gateway (if needed) and deploy the agent to AgentCore Runtime."""
-    if not GATEWAY_RESOLVED.exists():
-        print("1/3 Gateway ...")
-        subprocess.run([sys.executable, "gateway/setup_gateway.py", "create"], cwd=MODULE_ROOT, check=True)
-    else:
-        print("1/3 Gateway already set up:", json.loads(GATEWAY_RESOLVED.read_text())["gateway_id"])
+    # Add the OpenAI first-party target only when a model in this run is on it (needs OPENAI_API_KEY).
+    openai_models = _openai_models_in_run()
+    _check_before_creating(openai_models)
+    print("1/3 Gateway ...")
+    # `create` is safe to repeat: it keeps a gateway that exists and recreates one that is gone, so a
+    # leftover record of a deleted gateway is never trusted.
+    subprocess.run([sys.executable, "gateway/setup_gateway.py", "create"] + (["--with-openai"] if openai_models else []),
+                   cwd=MODULE_ROOT, check=True)
     account = boto3.client("sts").get_caller_identity()["Account"]
+    _write_invoke_policy(account, json.loads(GATEWAY_RESOLVED.read_text())["gateway_id"])
     TARGETS_PATH.write_text(json.dumps([{"name": TARGET_NAME, "description": "Model Upgrade module",
                                          "account": account, "region": mc.AWS_REGION}], indent=2) + "\n")
     print("2/3 Deploy the travel agent to AgentCore Runtime (a CDK deploy, several minutes) ...")
@@ -84,7 +125,36 @@ def setup(run_config) -> dict:
     info = runtime_info()
     print("Runtime ready:", info["runtime_arn"])
     print(f"3/3 AgentCore evaluators (judge: {mc.JUDGE_MODEL.label}):", ", ".join(evaluator_ids()))
+    preflight(run_config, info)
     return info
+
+
+def preflight(run_config, info: dict) -> None:
+    """One short conversation per model before the paid run (2 turns each). Fails early, with the
+    reason, if a model cannot be reached through the Gateway, the Runtime returns an error, or no
+    token usage comes back (cost would be unknown). Does not wait for traces or the judge."""
+    from agent.travel_agent import SEED_PROMPT
+    scenario = load_gold("development")[0]
+    quick = dataclasses.replace(run_config, max_turns=2)
+    problems = []
+    for name, spec in (("source", mc.SOURCE_MODEL), ("target", mc.TARGET_MODEL)):
+        try:
+            c = run_conversation(scenario, SEED_PROMPT, spec, quick, info)
+        except Exception as e:  # noqa: BLE001 - reported below with the model name
+            problems.append(f"{name} model {spec.gateway_model}: {type(e).__name__}: {e}")
+            continue
+        if c["error"] or not c["turns"]:
+            problems.append(f"{name} model {spec.gateway_model}: {c['error'] or 'no reply'}")
+        elif c["cost_usd"] is None:
+            problems.append(f"{name} model {spec.gateway_model}: the reply carried no token usage, so cost would be unknown")
+    try:
+        if not _optimizer_complete("Reply with the single word: ok").strip():
+            problems.append(f"optimizer model {mc.OPTIMIZER_MODEL.gateway_model}: empty reply")
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"optimizer model {mc.OPTIMIZER_MODEL.gateway_model}: {type(e).__name__}: {e}")
+    if problems:
+        raise RuntimeError("Preflight failed, so the full run was not started:\n  " + "\n  ".join(problems))
+    print("Preflight passed: source, target and optimizer models answered through the Gateway.")
 
 
 def runtime_info() -> dict:
@@ -96,11 +166,31 @@ def runtime_info() -> dict:
             "gateway_url": json.loads(GATEWAY_RESOLVED.read_text())["inference_base_url"]}
 
 
-def teardown(run_config) -> None:
-    """Remove the Runtime deployment (deploy an empty project, then restore the config),
-    the Gateway and the AgentCore evaluators. Same approach as the AgentCore module's
-    src/cleanup.py."""
-    if TARGETS_PATH.exists():
+def _cloudformation_client():
+    return boto3.client("cloudformation", region_name=mc.AWS_REGION)
+
+
+def _runtime_stack_status() -> str | None:
+    """Status of the Runtime's CloudFormation stack, or None if there is no such stack."""
+    try:
+        return _cloudformation_client().describe_stacks(StackName=STACK_NAME)["Stacks"][0]["StackStatus"]
+    except ClientError as e:
+        if "does not exist" in str(e):
+            return None
+        raise
+
+
+def _remove_runtime() -> None:
+    """Deploy an empty project, which tears the stack down (the AgentCore CLI has no delete command).
+    Skipped when the stack is absent. A stack stuck in ROLLBACK_COMPLETE or CREATE_FAILED cannot be
+    updated, so an empty deploy would not fix it: say the exact command instead."""
+    status = _runtime_stack_status()
+    if status is None:
+        print("1/3 No Runtime stack found; nothing to remove.")
+    elif status in ("ROLLBACK_COMPLETE", "CREATE_FAILED"):
+        raise RuntimeError(f"stack {STACK_NAME} is {status} and cannot be updated. Delete it with: "
+                           f"aws cloudformation delete-stack --stack-name {STACK_NAME} --region {mc.AWS_REGION}")
+    else:
         original = CONFIG_PATH.read_bytes()
         config = json.loads(original)
         for key in [k for k, v in config.items() if isinstance(v, list)]:
@@ -112,12 +202,52 @@ def teardown(run_config) -> None:
             _agentcore("deploy", "--target", TARGET_NAME, "--yes")
         finally:
             CONFIG_PATH.write_bytes(original)
-    if GATEWAY_RESOLVED.exists() or (MODULE_ROOT / "gateway" / ".teardown.json").exists():
-        print("2/3 Remove the Gateway ...")
-        subprocess.run([sys.executable, "gateway/setup_gateway.py", "teardown"], cwd=MODULE_ROOT, check=True)
-    print("3/3 Remove the AgentCore evaluators:", ", ".join(delete_evaluators(_control_client())) or "none found")
-    _evaluator_ids.clear()
-    print("Teardown complete. Retained CloudWatch log groups, if any, are not removed.")
+    # setup() writes both again; a stale aws-targets.json made the next teardown deploy for nothing
+    TARGETS_PATH.unlink(missing_ok=True)
+    POLICY_PATH.unlink(missing_ok=True)
+
+
+def teardown(run_config) -> None:
+    """Remove the Runtime deployment, the Gateway and the AgentCore evaluators this run created.
+    Same approach as the AgentCore module's src/cleanup.py.
+
+    Each step runs even if an earlier one fails (a setup that failed partway leaves only some of
+    these resources), and also when the run is interrupted with Ctrl-C. Failures are reported
+    together at the end, chained to the error that was already in flight."""
+    failed: list[str] = []
+    interrupted: BaseException | None = None
+    original = sys.exc_info()[1]      # the error of a failed run, when this is called from a `finally`
+    if original is not None:
+        print(f"Cleaning up after: {type(original).__name__}: {original}", flush=True)
+
+    def step(name: str, fn) -> None:
+        nonlocal interrupted
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            failed.append(f"{name} ({e})")
+        except BaseException as e:    # Ctrl-C: still run the remaining steps, then re-raise
+            failed.append(f"{name} (interrupted)")
+            interrupted = interrupted or e
+
+    if TARGETS_PATH.exists():
+        step("Runtime", _remove_runtime)
+
+    def gateway():
+        if GATEWAY_RESOLVED.exists() or GATEWAY_RECORD.exists():
+            print("2/3 Remove the Gateway ...")
+            subprocess.run([sys.executable, "gateway/setup_gateway.py", "teardown"], cwd=MODULE_ROOT, check=True)
+    step("Gateway", gateway)
+
+    def evaluators():
+        print("3/3 Remove the AgentCore evaluators:", ", ".join(delete_evaluators(_control_client())) or "none recorded")
+        _evaluator_ids.clear()
+    step("evaluators", evaluators)
+    if interrupted is not None:
+        raise interrupted
+    if failed:
+        raise RuntimeError("Teardown incomplete; run it again to retry: " + "; ".join(failed)) from original
+    print("Teardown complete. Retained CloudWatch log groups and the CDK bootstrap assets, if any, are not removed.")
 
 
 # --- one conversation -----------------------------------------------------------
@@ -145,34 +275,38 @@ def run_conversation(scenario: dict, editable_prompt: str, model_spec, run_confi
     turns, usage, error, bookings = [], {}, None, None
     message, first = scenario["input"], True
     started = datetime.now(timezone.utc)
-    while simulator.has_next():
-        payload = {"action": "turn", "message": message}
-        if first:
-            payload.update(action="start", model=model_spec.gateway_model, editable_prompt=editable_prompt,
-                           initial_state=scenario.get("initial_state"), today=date.today().isoformat(),
-                           gateway_url=info["gateway_url"])
-        response = client.invoke_agent_runtime(agentRuntimeArn=info["runtime_arn"], qualifier="DEFAULT",
-                                               runtimeSessionId=session_id,
-                                               payload=json.dumps(payload).encode("utf-8"))
-        out = json.loads(response["response"].read())
-        first = False
-        if "error" in out:
-            error = out["error"]
-            break
-        turns.append({"user": message, "agent": out["reply"], "tool_calls": out["tool_calls"],
-                      "latency_s": out["latency_s"]})
-        usage, bookings = out["usage"], out.get("bookings")
-        message = str(simulator.act(out["reply"]).structured_output.message)
     try:
-        client.stop_runtime_session(agentRuntimeArn=info["runtime_arn"], qualifier="DEFAULT",
-                                    runtimeSessionId=session_id)
-    except Exception:
-        pass
-    cost = (usage.get("inputTokens", 0) * model_spec.price_in_per_1m
-            + usage.get("outputTokens", 0) * model_spec.price_out_per_1m) / 1e6
+        while simulator.has_next():
+            payload = {"action": "turn", "message": message}
+            if first:
+                payload.update(action="start", model=model_spec.gateway_model, editable_prompt=editable_prompt,
+                               initial_state=scenario.get("initial_state"), today=date.today().isoformat(),
+                               gateway_url=info["gateway_url"])
+            response = client.invoke_agent_runtime(agentRuntimeArn=info["runtime_arn"], qualifier="DEFAULT",
+                                                   runtimeSessionId=session_id,
+                                                   payload=json.dumps(payload).encode("utf-8"))
+            out = json.loads(response["response"].read())
+            first = False
+            if "error" in out:
+                error = out["error"]
+                break
+            turns.append({"user": message, "agent": out["reply"], "tool_calls": out["tool_calls"],
+                          "latency_s": out["latency_s"]})
+            usage, bookings = out["usage"], out.get("bookings")
+            message = str(simulator.act(out["reply"]).structured_output.message)
+    finally:   # an exception in the loop must not leave the Runtime session running
+        try:
+            client.stop_runtime_session(agentRuntimeArn=info["runtime_arn"], qualifier="DEFAULT",
+                                        runtimeSessionId=session_id)
+        except Exception:  # noqa: BLE001 - best effort; the session also times out on its own
+            pass
+    # Unknown usage stays unknown (None), never $0: a reply without token counts is not free.
+    known = "inputTokens" in usage and "outputTokens" in usage
+    cost = ((usage["inputTokens"] * model_spec.price_in_per_1m
+             + usage["outputTokens"] * model_spec.price_out_per_1m) / 1e6) if known else None
     return {"scenario": scenario["name"], "session_id": session_id, "turns": turns, "error": error,
-            "final_bookings": bookings, "usage": usage, "cost_usd": round(cost, 6),
-            "latency_s": round(sum(t["latency_s"] for t in turns), 3),
+            "final_bookings": bookings, "usage": usage, "cost_usd": None if cost is None else round(cost, 6),
+            "latency_s": round(sum(t["latency_s"] for t in turns), 3) if turns else None,
             "started": started.isoformat(), "ended": datetime.now(timezone.utc).isoformat()}
 
 
@@ -333,7 +467,7 @@ def _score(item) -> dict:
     status = "UNSCORED" if passed is None else ("PASS" if passed else "fail")
     print(f"    [{split[:3]}] {(label or model_spec.label).split(':')[0].split(' (')[0][:14]:14} "
           f"{scenario['name'][:38]:38} {status}  {len(conversation['turns'])} turns  "
-          f"${conversation['cost_usd']:.4f}", flush=True)
+          + (f"${conversation['cost_usd']:.4f}" if conversation["cost_usd"] is not None else "cost unknown"), flush=True)
     return record
 
 
@@ -356,7 +490,8 @@ def score_prompt(prompt: str, model_spec, split: str, run_config, label: str = "
     unscored = n - len(scored["goal_success"])
     if unscored:
         print(f"    WARNING: {unscored}/{n} {split} conversations for {label or model_spec.label} could not be "
-              "scored (traces or judge failed); accuracy uses the scored ones only.", flush=True)
+              "scored (traces or judge failed); accuracy uses the scored ones only, and selection will "
+              "not trust this score if too many are missing.", flush=True)
     rates = {name: (sum(r["scores"][name]["passed"] for r in rs) / len(rs) if rs else 0.0)
              for name, rs in scored.items()}
     reasons = [f"goal_success: passed {sum(r['scores']['goal_success']['passed'] for r in scored['goal_success'])}"
@@ -365,12 +500,17 @@ def score_prompt(prompt: str, model_spec, split: str, run_config, label: str = "
         for name, s in r["scores"].items():
             if s["passed"] is False:
                 reasons.append(f"{name}: failed {r['scenario']}: {s['reasoning']}")
-    latencies = sorted(r["latency_s"] for r in records)
+    # Unknown stays unknown: cost is the mean over conversations that reported usage, latency over
+    # conversations that produced a turn. None when no conversation has the figure.
+    costs = [r["cost_usd"] for r in records if r["cost_usd"] is not None]
+    latencies = sorted(r["latency_s"] for r in records if r["latency_s"] is not None)
     return CandidateScore(
         prompt=prompt, accuracy=round(rates["goal_success"], 3), criterion_pass_rates=rates,
-        judge_reasoning=reasons, latency_p50_s=round(statistics.median(latencies), 2),
-        latency_p95_s=round(latencies[min(n - 1, int(0.95 * n))], 2),
-        cost_usd_per_session=round(statistics.mean(r["cost_usd"] for r in records), 6), n_sessions=n, label=label)
+        judge_reasoning=reasons,
+        latency_p50_s=round(statistics.median(latencies), 2) if latencies else None,
+        latency_p95_s=round(latencies[min(len(latencies) - 1, int(0.95 * len(latencies)))], 2) if latencies else None,
+        cost_usd_per_session=round(statistics.mean(costs), 6) if costs else None,
+        n_sessions=n, n_scored=n - unscored, n_cost_known=len(costs), label=label)
 
 
 def _parallel(jobs: dict) -> dict:
@@ -394,9 +534,10 @@ def run_baseline(run_config) -> dict:
 
 def _optimizer_complete(meta_prompt: str) -> str:
     from agent.gateway_client import sync_client
-    r = sync_client(mc.AWS_REGION).chat.completions.create(
-        model=mc.OPTIMIZER_MODEL.gateway_model, messages=[{"role": "user", "content": meta_prompt}],
-        max_completion_tokens=6000)
+    with sync_client(mc.AWS_REGION) as client:
+        r = client.chat.completions.create(
+            model=mc.OPTIMIZER_MODEL.gateway_model, messages=[{"role": "user", "content": meta_prompt}],
+            max_completion_tokens=6000)
     return r.choices[0].message.content or ""
 
 
@@ -409,11 +550,17 @@ def run_climb(run_config, seed_prompt: str) -> HillClimbResult:
     import dataclasses
     from agent.travel_agent import POLICY_RULES
     from optimizer import CHANGES, make_mutate_fn
+    from optimizer import feedback_provenance
     labels = {seed_prompt: "seed: current production prompt"}
     rounds = {"n": 0}
+    provenance: list[dict] = []
+    development = [r["name"] for r in load_gold("development")]
+    others = {s: [r["name"] for r in load_gold(s)] for s in ("validation", "holdout")}
     base_mutate = make_mutate_fn(_optimizer_complete, POLICY_RULES)
 
     def mutate(incumbent: str, judge_reasoning: list[str], k: int) -> list[str]:
+        # Record what the optimizer is shown, and refuse to show it anything from another set.
+        provenance.append(feedback_provenance(rounds["n"] + 1, judge_reasoning, development, others))
         # Label candidates when they are proposed, so labels don't depend on scoring order
         # (a round's candidates are scored at the same time).
         proposals = base_mutate(incumbent, judge_reasoning, k)
@@ -429,12 +576,14 @@ def run_climb(run_config, seed_prompt: str) -> HillClimbResult:
                           for s in ("development", "validation")})
         return dataclasses.replace(both["validation"], judge_reasoning=[], development=both["development"])
 
-    return run_hill_climb(
+    result = run_hill_climb(
         seed_prompt=seed_prompt, mutate_fn=mutate,
         fanout_score_fn=fanout, candidates_per_generation=run_config.candidates_per_generation,
         max_generations=run_config.max_generations,
         min_accuracy_gain_to_continue=run_config.min_accuracy_gain_to_continue, patience=run_config.patience,
         max_feedback_reasons=run_config.max_feedback_reasons, parallel_candidates=True)
+    result.optimizer_provenance = provenance
+    return result
 
 
 def run_validation(run_config, climb_result: HillClimbResult) -> dict[str, CandidateScore]:
@@ -445,16 +594,41 @@ def run_validation(run_config, climb_result: HillClimbResult) -> dict[str, Candi
     return {c.label: c for c in climb_result.all_candidates}
 
 
-def run_holdout(run_config, prompt: str, label: str = "final prompt") -> dict:
+def _lock_path(run_config) -> Path:
+    return MODULE_ROOT / run_config.results_dir / "holdout-lock.json"
+
+
+def lock_holdout(run_config, prompt: str, label: str, allow_rerun: bool = False) -> dict:
+    """Write the holdout lock BEFORE the holdout runs: the prompt's hash and the time. The holdout is
+    the one number free of the tuning, so it runs once. If a lock exists the run is refused, unless
+    allow_rerun is set (the CLI flag is --allow-holdout-rerun); a permitted rerun is recorded."""
+    path = _lock_path(run_config)
+    lock = {"prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(), "label": label,
+            "locked_at": datetime.now(timezone.utc).isoformat(), "rerun_of": None}
+    if path.exists():
+        earlier = json.loads(path.read_text())
+        if not allow_rerun:
+            raise RuntimeError(f"The holdout was already run (locked {earlier['locked_at']}, prompt "
+                               f"{earlier['prompt_sha256'][:12]}). Running it again after looking at its result "
+                               "turns it into a tuning set. If you really mean it, pass --allow-holdout-rerun; "
+                               "the rerun is recorded in the results.")
+        lock["rerun_of"] = earlier
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(lock, indent=2) + "\n")
+    return lock
+
+
+def run_holdout(run_config, prompt: str, label: str = "final prompt", allow_rerun: bool = False) -> dict:
     """The locked winner and both current setups on the HOLDOUT set, once."""
     from agent.travel_agent import SEED_PROMPT
-    print("Holdout: final prompt", label)
+    lock = lock_holdout(run_config, prompt, label, allow_rerun)
+    print("Holdout: final prompt", label, "| locked, prompt sha256", lock["prompt_sha256"][:12])
     scores = _parallel({
         "source_current": lambda: score_prompt(SEED_PROMPT, mc.SOURCE_MODEL, "holdout", run_config, mc.SOURCE_MODEL.label),
         "target_current": lambda: score_prompt(SEED_PROMPT, mc.TARGET_MODEL, "holdout", run_config, mc.TARGET_MODEL.label),
         "target_locked": lambda: score_prompt(prompt, mc.TARGET_MODEL, "holdout", run_config, label),
     })
-    return {"prompt": prompt, "label": label, **scores}
+    return {"prompt": prompt, "label": label, "lock": lock, **scores}
 
 
 # --- writing results --------------------------------------------------------------
@@ -494,14 +668,15 @@ def save_run(run_config, baseline, climb, validation, holdout, choice) -> Path:
         "stopped_reason": climb.stopped_reason,
         "selection": "each round's best = highest validation accuracy, then lowest cost",
         "selected": climb.best.label,
+        "optimizer_provenance": climb.optimizer_provenance,
         "choice": {"summary": choice.summary, "verdicts": [asdict(v) for v in choice.verdicts]},
     }, indent=2) + "\n")
     if holdout is not None:
         (out / "holdout.json").write_text(json.dumps({
             "_comment": note, "sample_results": False, "locked_prompt_label": holdout["label"],
-            "locked_prompt": holdout["prompt"],
+            "locked_prompt": holdout["prompt"], "lock": holdout["lock"],
             "results": {k: {"model_label": v.label, **_score_dict(v)} for k, v in holdout.items()
-                    if k not in ("prompt", "label")},
+                        if k not in ("prompt", "label", "lock")},
         }, indent=2) + "\n")
     print("Results written to", out)
     return out
