@@ -12,6 +12,7 @@ httpx
 
 # Notebook
 pandas
+jinja2                      # pandas Styler (the notebook tables) needs it; no other requirement pulls it in
 
 # Tests (offline, no AWS): `python -m pytest tests`
 pytest
