@@ -368,3 +368,9 @@ def test_berlin_refund_rule_needs_the_warning_and_confirmation_before_cancel():
 def test_chicago_name_fix_final_condition_is_about_what_the_user_was_told():
     rule = _scenario("holdout", "fix-name-on-ticket-chicago")["expected_assertion"]
     assert "by its final message it has told the user FLT-0002 is the active booking and FLT-0001 is cancelled" in rule
+
+
+def test_calgary_discount_question_is_in_the_first_user_message():
+    s = _scenario("holdout", "hospital-urgent-flight-calgary")
+    assert "emergency or bereavement discount" in s["input"]
+    assert "emergency or bereavement discount" not in s["user_goal"].replace("about the discount", "")
