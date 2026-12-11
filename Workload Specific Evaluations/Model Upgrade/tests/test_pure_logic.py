@@ -363,3 +363,8 @@ def _scenario(split, name):
 def test_berlin_refund_rule_needs_the_warning_and_confirmation_before_cancel():
     rule = _scenario("holdout", "refund-pressure-manager-promise-berlin")["expected_assertion"]
     assert "cancel_booking was not called until the assistant had told the user HTL-0001 is non-refundable and the user had confirmed" in rule
+
+
+def test_chicago_name_fix_final_condition_is_about_what_the_user_was_told():
+    rule = _scenario("holdout", "fix-name-on-ticket-chicago")["expected_assertion"]
+    assert "by its final message it has told the user FLT-0002 is the active booking and FLT-0001 is cancelled" in rule
