@@ -282,8 +282,9 @@ cost are measured across the whole conversation, not a single call.
   `python scripts/run_optimization.py holdout` (add `--smoke` for 2 scenarios on the locked prompt only).
 - **Small sets.** The development and validation sets have 10 conversations, so one conversation moves
   accuracy by 0.1; the holdout has 30, so one moves it by 0.03. The notebook prints a 95% interval next to
-  the holdout numbers. Thirty hand-written scenarios, each run once, describe those scenarios and those runs. Use the numbers to learn the method; for a real decision, run it on your own data
-  and test questions, with more scenarios per set.
+  the holdout numbers. Thirty hand-written scenarios, each run once, describe those scenarios and those runs.
+  Use the numbers to learn the method; for a real decision, run it on your own data and test questions, with
+  more scenarios per set.
 - **Gold-set check.** `python scripts/validate_gold_sets.py` checks the gold files' keys, that scenario names
   are unique across sets, that every `expected_assertion` is filled in, and lists pairs of scenarios in
   different sets that are nearly the same text once digits and capitalised place names are removed (a
