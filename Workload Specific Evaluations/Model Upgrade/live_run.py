@@ -389,6 +389,14 @@ def _tool_spans(spans: list[dict]) -> int:
                or str(s.get("name", "")).startswith("execute_tool"))
 
 
+def _spans_without_log_event(spans: list[dict]) -> list[dict]:
+    """Agent and tool spans whose log record (the messages the judge reads) has not arrived yet. CloudWatch
+    ingests the two separately, so the spans can be complete while a log record is still missing."""
+    logged = {s.get("spanId") for s in spans if "body" in s}
+    return [s for s in spans if (s.get("attributes") or {}).get("gen_ai.operation.name") in ("invoke_agent", "execute_tool")
+            and s.get("spanId") not in logged]
+
+
 def session_traces(conversation: dict, info: dict) -> list[dict]:
     """The session's spans and log events from CloudWatch, once every turn has arrived."""
     from bedrock_agentcore.evaluation.agent_span_collector import CloudWatchAgentSpanCollector
@@ -405,11 +413,11 @@ def session_traces(conversation: dict, info: dict) -> list[dict]:
     while True:
         with TRACE_QUERY_SLOTS:    # each collect runs two Logs Insights queries
             spans = collector.collect(session_id=conversation["session_id"], start_time=start, end_time=end)
-        # Complete = every turn's agent span and every tool span the Runtime reported are in, AND
-        # the count stopped growing since the last check. (A throttled CloudWatch query returns
-        # nothing, so a stable count alone can be a partial trace.)
+        # Complete = every turn's agent span and every tool span the Runtime reported are in, every one
+        # of them has its log record, AND the count stopped growing since the last check. (A throttled
+        # CloudWatch query returns nothing, so a stable count alone can be a partial trace.)
         complete = (_agent_turns(spans) >= len(conversation["turns"]) and _tool_spans(spans) >= expected_tools
-                    and len(spans) == previous)
+                    and not _spans_without_log_event(spans) and len(spans) == previous)
         if complete or time.monotonic() > deadline:
             return spans
         previous = len(spans)

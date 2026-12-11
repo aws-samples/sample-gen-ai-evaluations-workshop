@@ -154,3 +154,11 @@ def test_a_conversation_from_one_harness_is_not_reused_for_the_other(monkeypatch
     assert ran == ["strands", "codex"]
     assert live_run._converse(({"name": "s"}, "p", spec, "development", mc.RunConfig(harness="codex"), {}, ""))[1] is None
     live_run._cache.clear()
+
+
+def test_a_trace_is_incomplete_while_a_span_is_missing_its_log_record():
+    agent = {"spanId": "a", "name": "invoke_agent X", "attributes": {"gen_ai.operation.name": "invoke_agent"}}
+    tool = {"spanId": "t", "name": "execute_tool y", "attributes": {"gen_ai.operation.name": "execute_tool"}}
+    log = lambda span_id: {"spanId": span_id, "body": {}}  # noqa: E731
+    assert live_run._spans_without_log_event([agent, tool, log("a")]) == [tool]
+    assert live_run._spans_without_log_event([agent, tool, log("a"), log("t")]) == []
