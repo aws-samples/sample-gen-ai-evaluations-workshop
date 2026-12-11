@@ -433,3 +433,5 @@ prints the exact `aws cloudformation delete-stack` command to run.
 - [AgentCore Runtime — sessions and microVM isolation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-sessions.html)
 - [AgentCore Evaluations](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations.html)
 - [Claude Sonnet 5 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5.html)
+
+An optional alternative agent harness (a second Runtime behind the same Gateway) is described in [agent_alt/README.md](agent_alt/README.md).
