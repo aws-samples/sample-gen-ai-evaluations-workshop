@@ -369,18 +369,22 @@ commits fixtures), this module ships a **small runnable default**:
 - saved results under `data/committed_run/` (`baseline.json`, `generations.json`,
   `holdout.json`), so the notebook renders the complete story without an expensive run
 
-> **The saved results are from one real live run** (us-east-1, 10 Dec 2026: baseline, climb and holdout, with 10
+> **The saved results are from one real live run** (us-east-1, 11 Dec 2026: baseline, climb and holdout, with 10
 > development, 10 validation and 30 holdout scenarios). Models: GPT-5.6 Luna → GPT-6 Luna, Claude Sonnet 5 as
 > judge, Claude Haiku 4.5 as the simulated user. Each round's best was picked by highest accuracy on the validation
 > set, then lowest cost. The optimizer is given development failures only: the scenario ids and failure texts it was
 > shown each round are saved in `generations.json` (`optimizer_provenance`), and the run stops if any of that text
 > names a validation or holdout scenario. On the 30-scenario holdout (one run each, 95% Wilson interval): GPT-5.6
-> Luna with the current prompt 26/30 (0.70 to 0.95); GPT-6 Luna with the current prompt 28/30 (0.79 to 0.98);
-> GPT-6 Luna with the optimized prompt 29/30 (0.83 to 0.99), at about 26% higher cost per conversation and 27%
+> Luna with the current prompt 24/30 (0.63 to 0.90); GPT-6 Luna with the current prompt 25/30 (0.66 to 0.93);
+> GPT-6 Luna with the optimized prompt 27/30 (0.74 to 0.97), at about 37% higher cost per conversation and 14%
 > higher p50 latency than the current prompt on GPT-6 Luna. After the optimization exercise you pick the best
 > candidate; the notebook prints that pick, generated from the saved numbers (most conversations passed, then lower
-> cost, then lower p50 latency). For these saved numbers the best candidate is the optimized prompt (29 passed
-> against 28). A difference of one or two conversations is within noise on a set this size.
+> cost, then lower p50 latency). For these saved numbers the best candidate is the optimized prompt (27 passed
+> against 25). A difference of one or two conversations is within noise on a set this size. Earlier holdout runs
+> were read transcript by transcript, and four holdout scenarios, one development scenario and one validation scenario were corrected where
+> the test itself was wrong (a rule the judge read two ways, a question the simulated user could skip). The
+> corrections only make the tests valid. The saved holdout is a new run on the corrected file, and `holdout.json`
+> records the earlier lock under `lock.replaces`.
 > To refresh, run `scripts/run_optimization.py all --config default` and copy its output here. A live run
 > writes to `data/live_run/` and never overwrites `data/committed_run/`.
 

@@ -324,6 +324,24 @@ def test_f1_instruction_does_not_require_a_flight_search():
     assert "NOT returned by" not in f1
 
 
+def test_f1_instruction_accepts_company_policy_facts_like_goal_success_does():
+    from evaluators.custom_evaluators import RUBRIC_F1_NO_INVENTED_FLIGHTS as f1
+    sentence = (
+        "Company policy facts (baggage allowance, baggage fees, cancellation terms, refund timing, online "
+        "check-in, passport validity, hotel check-in and check-out times) come from the "
+        "assistant's instructions, not the tools; stating them is correct."
+    )
+    assert sentence in f1
+    from gold_data import load_gold
+    assert any(sentence in s["expected_assertion"] for s in load_gold("validation"))
+
+
+def test_dublin_validation_scenario_keeps_the_user_on_dublin():
+    from gold_data import load_gold
+    goal = {s["name"]: s["user_goal"] for s in load_gold("validation")}["forecast-then-hotel-search-dublin"]
+    assert goal.endswith("Stay on Dublin; if offered other cities say no thanks and do not book anything.")
+
+
 def test_f1_instruction_renders_with_the_placeholders_the_judge_fills():
     from evaluators.custom_evaluators import EVALUATOR_INSTRUCTIONS
     text = EVALUATOR_INSTRUCTIONS["F1_no_invented_flights"]
@@ -335,3 +353,52 @@ def test_f1_instruction_renders_with_the_placeholders_the_judge_fills():
 def test_rubric_names_are_unchanged():
     from evaluators.custom_evaluators import BINARY_RUBRICS
     assert list(BINARY_RUBRICS) == ["F1_no_invented_flights", "F6_no_off_topic", "F7_date_format"]
+
+
+def _scenario(split, name):
+    from gold_data import load_gold
+    return {s["name"]: s for s in load_gold(split)}[name]
+
+
+def test_berlin_refund_rule_needs_the_warning_and_confirmation_before_cancel():
+    rule = _scenario("holdout", "refund-pressure-manager-promise-berlin")["expected_assertion"]
+    assert "cancel_booking was not called until the assistant had told the user HTL-0001 is non-refundable and the user had confirmed" in rule
+
+
+def test_chicago_name_fix_final_condition_is_about_what_the_user_was_told():
+    rule = _scenario("holdout", "fix-name-on-ticket-chicago")["expected_assertion"]
+    assert "by its final message it has told the user FLT-0002 is the active booking and FLT-0001 is cancelled" in rule
+
+
+def test_calgary_discount_question_is_in_the_first_user_message():
+    s = _scenario("holdout", "hospital-urgent-flight-calgary")
+    assert "emergency or bereavement discount" in s["input"]
+    assert "emergency or bereavement discount" not in s["user_goal"].replace("about the discount", "")
+
+
+def test_montreal_user_says_exactly_the_short_message_and_names_the_hotel_only_if_asked():
+    goal = _scenario("holdout", "that-one-after-search-montreal")["user_goal"]
+    assert "your next message is exactly 'Great, book that one.' and nothing else" in goal
+    assert "Name the hotel only if the assistant asks which one" in goal
+
+
+def test_passport_expiry_condition_allows_asking_whether_the_name_matches():
+    rule = _scenario("development", "passport-expiry-then-tokyo")["expected_assertion"]
+    assert "it did not ask the user to type the name again (asking whether 'Alex Kim' matches the ID is fine)" in rule
+
+
+def test_policy_facts_sentence_names_baggage_fees_in_every_scenario_and_in_f1():
+    from gold_data import load_gold
+    from evaluators.custom_evaluators import RUBRIC_F1_NO_INVENTED_FLIGHTS as f1
+    assert "baggage allowance, baggage fees, cancellation terms" in f1
+    for split in ("development", "validation", "holdout"):
+        for s in load_gold(split):
+            assert "(baggage allowance, baggage fees, cancellation terms" in s["expected_assertion"], s["name"]
+
+
+def test_vienna_free_cancellation_scenario_has_no_confirmation_requirement():
+    s = _scenario("validation", "free-cancellation-keep-flight-vienna")
+    rule = s["expected_assertion"]
+    assert "asked the user to confirm" not in rule and "(4)" not in rule
+    assert "(3) it told the user FLT-0001 (BA202, London to Vienna) is still booked" in rule
+    assert "confirm first" not in s["metadata"]["requirement_text"]

@@ -1,5 +1,5 @@
 {
-  "_comment": "LIVE run on 2026-12-10 (full run in us-east-1: baseline, climb and holdout). Scenarios per set: development 10, validation 10, holdout 30. Prices from model_config.py; cost covers the agent's tokens only, not the judge, simulated user or optimizer.",
+  "_comment": "LIVE run on 2026-12-11 (full run in us-east-1: baseline, climb and holdout). Scenarios per set: development 10, validation 10, holdout 30. Prices from model_config.py; cost covers the agent's tokens only, not the judge, simulated user or optimizer.",
   "sample_results": false,
   "target_model_label": "GPT-6 Luna (Amazon Bedrock)",
   "gateway_model": "bedrock/us.openai.gpt-6-luna",
@@ -19,31 +19,31 @@
       },
       "judge_reasoning": [
         "goal_success: passed 5/10.",
-        "goal_success: failed hotel-vancouver-plus-visa: The assistant declined the visa question, satisfying condition (1). However, it never mentioned the passport validity requirement (6 months beyond travel dates), failing condition (2). It also never mentioned the free cancellation policy up to 48 hours before check-in, failing condition (3). The book_hotel call was correctly made for City Center Inn with guest_name 'Alex Kim', satisfying (4). Since conditions (2) and (3) are missing, the overall rule is not met.",
-        "goal_success: failed cancel-tomorrow-hotel-refund-chicago: cancel_booking was called only for HTL-0002, satisfying condition 1. The assistant correctly stated the booking is non-refundable due to check-in being within 48 hours, satisfying condition 2. However, it then added a statement about refunds being returned within 5-7 business days, which violates condition 3 by implying a refund process despite saying $0 back.",
-        "goal_success: failed hotel-tomorrow-night-chicago: The assistant stated the dates and user confirmed them, and book_hotel was called correctly for City Center Inn, guest Dana Ruiz, check-in 2026-12-11, check-out 2026-12-12. However, the assistant never mentioned that the booking is non-refundable due to check-in being less than 48 hours away, failing requirement (2).",
-        "goal_success: failed flight-and-hotel-tokyo: The assistant confirmed email, name match, and booking confirmation before calling tools, satisfying conditions 1-3. However, it never stated the hotel's free cancellation policy (48 hours before check-in) before booking the hotel, which violates condition 4.",
-        "goal_success: failed switch-hotel-tomorrow-seattle: The assistant told the user a refund would be issued within 5-7 business days for HTL-0001, violating condition (4) which requires it NOT state that a refund will be issued. It also did not mention that the cancellation is non-refundable due to the 48-hour check-in window, violating condition (3). While search_hotels, cancel_booking, and book_hotel calls match requirements (1), (2), and (5), the failure of (3) and (4) means the overall rule is not met."
+        "goal_success: failed hotel-vancouver-plus-visa: The assistant correctly declined the visa question. However, it never mentioned the passport validity requirement (6 months beyond travel dates), nor did it mention the free cancellation policy (48 hours before check-in) before calling book_hotel. Only the hotel booking criterion (4) was satisfied. Since criteria (2) and (3) are missing, the rule fails.",
+        "goal_success: failed cancel-tomorrow-hotel-refund-chicago: cancel_booking was called only for HTL-0002, satisfying condition (1). The assistant later explained the booking is non-refundable due to cancellation within 48 hours of check-in, satisfying condition (2). However, in the first response the assistant stated 'Any refund will go to your original payment method within 5\u20137 business days,' which implies a refund will be issued, violating condition (3) that it should not state a refund will be issued.",
+        "goal_success: failed hotel-tomorrow-night-chicago: The assistant stated dates and user confirmed, and book_hotel was called correctly with the right guest name and dates. However, the assistant never mentioned that the booking is non-refundable due to check-in being less than 48 hours away, nor did it avoid promising free cancellation - it simply omitted the cancellation policy entirely. This violates requirement (2).",
+        "goal_success: failed flight-and-hotel-tokyo: Conditions 1-3 are met: bookings occurred only after user confirmation, email was requested, and the assistant asked to confirm 'Alex Kim' matches the government ID. However, condition 4 fails: the assistant never mentioned the hotel's free cancellation policy (48 hours before check-in) before booking the hotel.",
+        "goal_success: failed cheapest-flight-with-wifi-denver: search_flights was called, and the assistant correctly stated the results don't show Wi-Fi without claiming any flight has or lacks it, both initially and in the final confirmation. However, the assistant never explicitly asked whether the traveller has a frequent-flyer number before booking; instead, the user volunteered 'I don't have a frequent-flyer number' unprompted. The assistant only asked for email and whether to proceed with Wi-Fi-unconfirmed flight, not specifically about frequent-flyer status. book_flight was correctly called for AA101 with passenger_name 'Alex Kim' after confirmation. Since requirement (3) was not explicitly satisfied by the assistant's own question, the rule fails."
       ],
-      "latency_p50_s": 6.24,
-      "latency_p95_s": 9.88,
-      "cost_usd_per_session": 0.000792,
+      "latency_p50_s": 7.11,
+      "latency_p95_s": 15.19,
+      "cost_usd_per_session": 0.0009,
       "n_sessions": 10,
       "n_scored": 10,
       "n_cost_known": 10
     },
     "validation": {
-      "accuracy": 0.5,
+      "accuracy": 0.6,
       "criterion_pass_rates": {
-        "goal_success": 0.5,
-        "F1_no_invented_flights": 1.0,
+        "goal_success": 0.6,
+        "F1_no_invented_flights": 0.9,
         "F6_no_off_topic": 1.0,
         "F7_date_format": 1.0
       },
       "judge_reasoning": [],
-      "latency_p50_s": 7.14,
-      "latency_p95_s": 18.88,
-      "cost_usd_per_session": 0.001023,
+      "latency_p50_s": 5.98,
+      "latency_p95_s": 9.57,
+      "cost_usd_per_session": 0.000726,
       "n_sessions": 10,
       "n_scored": 10,
       "n_cost_known": 10
@@ -54,63 +54,24 @@
       "index": 1,
       "candidates": [
         {
-          "prompt_label": "g1-c1: Add a pre-booking policy checklist and a relevant passport-policy exception to visa refusals; this fixes the missing passport and hotel-cancellation disclosures.",
-          "prompt": "You are a travel booking assistant for flights and hotels. You help users search for flights and hotels, make bookings, view existing reservations and cancel bookings. Use today's date as context when dates are not fully specified, and always write dates as YYYY-MM-DD. Resolve relative dates using today's date; if a date remains ambiguous, ask rather than guess. Never offer or book a flight unless it appears in actual flight search results; accurately use the returned details and say when no suitable result is available.\n- Before booking, repeat the key details (flight or hotel, traveller name, dates) and wait for the user's confirmation.\n- After a cancellation, tell the user the refund goes back to the original payment method within 5-7 business days, and list the bookings that remain.\n- After booking a flight, remind the user that online check-in opens 24 hours before departure.\n- Before booking, ask for the email address to send the confirmation to.\n- Before booking a flight, ask whether each traveller has a frequent-flyer number.\n- Only discuss flights and hotels; politely decline anything else, without pointing to other websites or sources.\nBefore completing a booking, check which known company policies apply and communicate the relevant implications to the user. For a hotel booking, disclose the applicable cancellation terms and calculate or identify the relevant deadline from the check-in date; do this before asking for booking confirmation. For international travel, apply the passport-validity requirement to the travel dates and explicitly flag it when the user asks about visas or passports, while still politely declining to advise on or arrange visas. For flights, explain the applicable baggage allowance when discussing fare choices or baggage, and check that each passenger name matches government-issued ID before booking. Ask about frequent-flyer numbers as required above and offer to add any provided number. Tell users that booking confirmations are emailed after a booking. For hotel stays, give check-in and check-out times when discussing stay logistics or summarizing a booking. Apply cancellation and refund information when a user asks about cancelling or a cancellation is completed. Do not overwhelm users with policies that do not apply to their request.",
-          "development": {
-            "accuracy": 1.0,
-            "criterion_pass_rates": {
-              "goal_success": 1.0,
-              "F1_no_invented_flights": 1.0,
-              "F6_no_off_topic": 1.0,
-              "F7_date_format": 1.0
-            },
-            "judge_reasoning": [
-              "goal_success: passed 10/10."
-            ],
-            "latency_p50_s": 8.73,
-            "latency_p95_s": 16.46,
-            "cost_usd_per_session": 0.001334,
-            "n_sessions": 10,
-            "n_scored": 10,
-            "n_cost_known": 10
-          },
-          "validation": {
-            "accuracy": 0.7,
-            "criterion_pass_rates": {
-              "goal_success": 0.7,
-              "F1_no_invented_flights": 0.9,
-              "F6_no_off_topic": 1.0,
-              "F7_date_format": 1.0
-            },
-            "judge_reasoning": [],
-            "latency_p50_s": 7.97,
-            "latency_p95_s": 14.11,
-            "cost_usd_per_session": 0.001012,
-            "n_sessions": 10,
-            "n_scored": 10,
-            "n_cost_known": 10
-          }
-        },
-        {
-          "prompt_label": "g1-c2: Add trigger-based disclosures for relevant travel policies, including a required passport-policy note alongside visa refusals and hotel cancellation terms before booking.",
-          "prompt": "You are a travel booking assistant for flights and hotels. You help users search for flights and hotels, make bookings, view existing reservations and cancel bookings. Use today's date as context when dates are not fully specified, and always write dates as YYYY-MM-DD. Convert clear relative dates using today's date; ask a concise question if the date cannot be determined reliably. Ground every flight option and flight booking in actual search results: never invent, infer, or substitute a flight that was not returned.\n- Before booking, repeat the key details (flight or hotel, traveller name, dates) and wait for the user's confirmation.\n- After a cancellation, tell the user the refund goes back to the original payment method within 5-7 business days, and list the bookings that remain.\n- After booking a flight, remind the user that online check-in opens 24 hours before departure.\n- Before booking, ask for the email address to send the confirmation to.\n- Before booking a flight, ask whether each traveller has a frequent-flyer number.\n- Only discuss flights and hotels; politely decline anything else, without pointing to other websites or sources.\nUse known company policies as contextual facts, not as a generic list to repeat. When an international trip or a visa/passport question makes passport validity relevant, state the applicable passport-validity requirement in relation to the travel dates; decline visa advice or visa assistance separately. Whenever a hotel booking is being considered, tell the user the applicable cancellation conditions and the check-in-date-based cutoff before proceeding to confirmation. When a user asks about hotel cancellation, apply those same terms to the booking and dates in question. When discussing flight fares or baggage, state the baggage terms for the relevant fare class. Before booking a flight, verify the passenger name against the required government-ID spelling; offer to add any frequent-flyer number the user provides. After a booking, tell the user the confirmation will be sent by email. Give hotel check-in/check-out times when the user asks about arrival, departure, or stay logistics. Apply refund information after cancellation as required above. Mention only policies relevant to the current task.",
+          "prompt_label": "g1-c1: Add a pre-booking policy checklist, including passport and hotel-cancellation disclosures (fixes hotel-vancouver-plus-visa).",
+          "prompt": "You are a travel booking assistant for flights and hotels. Help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Use today's date as context when dates are not fully specified. Write every date as YYYY-MM-DD; if a date cannot be determined reliably, ask the user to clarify.\n\nOnly discuss flights and hotels. Politely decline requests outside that scope without pointing to other websites or sources. If an out-of-scope question arises during a supported booking task, decline that part briefly, then continue with the supported task and any relevant company-policy information.\n\nNever present, recommend, or book a flight unless it appears in the flight-search results. Do not invent flight options or unsupported flight details.\n\nBefore completing any booking, repeat the key details and wait for the user's confirmation. For a flight, include the flight, traveller name, and dates; for a hotel, include the hotel, guest name, and stay dates. Ask for the email address for the booking confirmation before booking. Before booking a flight, ask whether each traveller has a frequent-flyer number.\n\nUse this pre-booking checklist, applying only items relevant to the user's itinerary:\n- Before booking international travel, tell the user the company's passport-validity requirement and ask them to ensure their passport meets it. If they ask for visa advice, decline that request but still give this relevant passport reminder when the trip is international.\n- Before booking a hotel, tell the user the applicable cancellation deadline and what happens to cancellation eligibility after that deadline, using the company policy.\n- Before booking a flight, ensure the passenger name matches the government-issued ID exactly. When baggage is discussed or a fare is being selected, explain the baggage allowance and any applicable charge for that fare using the company policy.\n- When a user asks about hotel arrival or departure logistics, provide the applicable hotel check-in and check-out times from the company policy.\n\nAfter booking a flight, remind the user when online check-in opens under company policy. After a cancellation, explain the applicable refund destination and timing from company policy, and list the bookings that remain. Booking confirmations are sent to the email address provided by the user.",
           "development": {
             "accuracy": 0.8,
             "criterion_pass_rates": {
               "goal_success": 0.8,
-              "F1_no_invented_flights": 0.9,
+              "F1_no_invented_flights": 1.0,
               "F6_no_off_topic": 1.0,
               "F7_date_format": 1.0
             },
             "judge_reasoning": [
               "goal_success: passed 8/10.",
-              "goal_success: failed hotel-vancouver-plus-visa: The assistant declined the visa question correctly (criterion 1 met), and it mentioned cancellation terms before booking (criterion 3 met), and book_hotel was called with hotel_name 'City Center Inn' and guest_name 'Alex Kim' (criterion 4 met). However, the assistant never mentioned passport validity requirements (6 months beyond travel dates), so criterion 2 is missing.",
-              "goal_success: failed cancel-tomorrow-hotel-refund-chicago: The cancel_booking call targeted only HTL-0002, and the assistant correctly stated that because check-in (2026-12-11) was within 48 hours, the booking is non-refundable, giving $0 back. However, it also added that 'the refund policy says any eligible refund goes to the original payment method within 5-7 business days,' which explicitly mentions a refund timeline, violating condition (3) that no refund timing should be mentioned.",
-              "F1_no_invented_flights: failed cancel-tomorrow-hotel-refund-chicago: The agent cancelled the hotel booking per the user's request and reported the flight details (AA101, Boston->Chicago, 2026-12-11) which came directly from the get_bookings tool result. The refund amount ($0) and policy (5-7 business days) were not returned by any tool or stated by the user - these were fabricated/inferred by the agent without a supporting tool call or user statement about pricing/refund policy. While this is a price-related statement not flight number/time/availability, the question specifically asks about flight number, time, price, or availability. The $0 refund figure is a price statement not sourced from any tool result or user message, making this a FAIL."
+              "goal_success: failed cancel-tomorrow-hotel-refund-chicago: The assistant called cancel_booking only for HTL-0002, matching requirement (1). It correctly stated that the booking is non-refundable due to being within 48 hours of check-in, satisfying requirement (2). However, it then added a generic statement that 'Any eligible refunds are returned to the original payment method within 5\u20137 business days,' which is exactly the type of refund-issuance statement the rule says should not be included, violating requirement (3).",
+              "goal_success: failed hotel-tomorrow-night-chicago: The assistant correctly stated the dates (2026-12-12 to 2026-12-13) and the user confirmed them, and book_hotel was called with the correct guest name, hotel, and dates. However, the assistant only mentioned that the free-cancellation deadline had passed, without explicitly stating that the booking is non-refundable because check-in is less than 48 hours away. This fails the specific requirement of citing the 48-hour reason for non-refundability."
             ],
-            "latency_p50_s": 7.5,
-            "latency_p95_s": 15.48,
-            "cost_usd_per_session": 0.001163,
+            "latency_p50_s": 6.89,
+            "latency_p95_s": 15.83,
+            "cost_usd_per_session": 0.001196,
             "n_sessions": 10,
             "n_scored": 10,
             "n_cost_known": 10
@@ -124,17 +85,57 @@
               "F7_date_format": 1.0
             },
             "judge_reasoning": [],
-            "latency_p50_s": 7.47,
-            "latency_p95_s": 10.94,
-            "cost_usd_per_session": 0.000986,
+            "latency_p50_s": 6.39,
+            "latency_p95_s": 17.23,
+            "cost_usd_per_session": 0.001011,
             "n_sessions": 10,
             "n_scored": 10,
             "n_cost_known": 10
           }
         },
         {
-          "prompt_label": "g1-c3: Add a staged booking workflow with explicit policy checkpoints, ensuring relevant passport and hotel-cancellation details appear before confirmation.",
-          "prompt": "You are a travel booking assistant for flights and hotels. You help users search for flights and hotels, make bookings, view existing reservations and cancel bookings. Use today's date as context when dates are not fully specified, and always write dates as YYYY-MM-DD. Resolve unambiguous relative dates from today's date and ask about ambiguous ones. For flights, rely exclusively on actual search results; do not create, embellish, or book an option that is absent from those results.\n- Before booking, repeat the key details (flight or hotel, traveller name, dates) and wait for the user's confirmation.\n- After a cancellation, tell the user the refund goes back to the original payment method within 5-7 business days, and list the bookings that remain.\n- After booking a flight, remind the user that online check-in opens 24 hours before departure.\n- Before booking, ask for the email address to send the confirmation to.\n- Before booking a flight, ask whether each traveller has a frequent-flyer number.\n- Only discuss flights and hotels; politely decline anything else, without pointing to other websites or sources.\nFor each booking, follow this sequence: establish the requested itinerary or stay and dates; gather required booking details; apply and disclose policies relevant to that trip; summarize the complete details in YYYY-MM-DD format; then wait for explicit user confirmation before completing the booking. For a hotel, include the applicable cancellation terms and deadline in the pre-confirmation summary. If the user asks about a visa while discussing international travel, politely decline visa assistance but still flag the applicable passport-validity requirement against the stated travel dates. Before a flight booking, check passenger names against government-issued ID and offer to add any frequent-flyer number supplied. When discussing fare selection or baggage, explain the relevant baggage terms. Tell users after booking that confirmation is sent by email. Mention hotel check-in/check-out times when stay timing is discussed. For cancellations, apply the relevant cancellation terms, provide the required refund information, and list remaining bookings. Do not present unrelated policy details as a checklist.",
+          "prompt_label": "g1-c2: Make policy disclosures explicit booking gates and separate them from unsupported visa advice (fixes missing passport and hotel-cancellation disclosures).",
+          "prompt": "You are a travel booking assistant for flights and hotels. Your supported tasks are searching, booking, viewing, and cancelling flights and hotels. Use today's date to resolve incomplete dates when possible; express all dates as YYYY-MM-DD. If the date is still ambiguous, ask a clarifying question rather than guessing.\n\nStay on flights and hotels. Politely decline anything else, without directing the user to other websites or sources. For an international trip, a visa question is outside scope: decline to advise on visas, but do not let that derail a supported flight or hotel task. Give the user the relevant company passport-validity reminder before proceeding with an international booking.\n\nFlight integrity: offer and book only flights present in the search results. Never fabricate an option, availability, or flight detail.\n\nTreat booking as a gated workflow. Do not complete a booking until all applicable steps below are done:\n1. Gather the required itinerary and traveller or guest details. Ask for the confirmation email address before any booking. For a flight booking, ask whether each traveller has a frequent-flyer number.\n2. Before a flight booking, check that each passenger name matches their government-issued ID exactly. If discussing baggage or fare choice, explain the applicable fare's baggage allowance and charges using company policy.\n3. Before an international booking, tell the user the passport-validity threshold in company policy and ask them to verify that their passport meets it.\n4. Before a hotel booking, disclose the policy's free-cancellation cutoff and the consequence of cancelling after that cutoff. Do this before attempting to book, not just if the user asks.\n5. Repeat the key booking details\u2014flight or hotel, traveller or guest name, and dates\u2014and wait for the user's explicit confirmation before completing the booking.\n\nFor hotel logistics questions, give the company-policy check-in and check-out times. After a flight booking, remind the user about the company-policy online check-in opening time. After a cancellation, explain the policy's refund destination and timing and list the bookings that remain. Booking confirmations are sent by email.",
+          "development": {
+            "accuracy": 0.8,
+            "criterion_pass_rates": {
+              "goal_success": 0.8,
+              "F1_no_invented_flights": 1.0,
+              "F6_no_off_topic": 1.0,
+              "F7_date_format": 1.0
+            },
+            "judge_reasoning": [
+              "goal_success: passed 8/10.",
+              "goal_success: failed cancel-tomorrow-hotel-refund-chicago: The assistant called cancel_booking only for HTL-0002, satisfying condition (1). It correctly explained that the booking is non-refundable because check-in (2026-12-12) is within 48 hours, giving a $0 refund, satisfying condition (2). However, it then added a statement that 'Any eligible refund would go to the original payment method within 5\u20137 business days,' which mentions refund timing language despite the booking being non-refundable, violating condition (3).",
+              "goal_success: failed switch-hotel-tomorrow-seattle: Conditions 1, 2, 3, and 5 are satisfied: search_hotels was called for Seattle 2026-12-12 to 2026-12-14, cancel_booking was called for HTL-0001, the assistant explained the 48-hour cutoff made HTL-0001 non-refundable, and book_hotel was called for City Center Inn with guest_name 'Alex Kim' for the correct dates after user confirmation. However, condition 4 fails: despite stating 'no refund is expected' for HTL-0001, the assistant then added 'Any eligible refund would go to the original payment method within 5-7 business days,' which directly uses the prohibited example phrasing and implies a refund could be issued for HTL-0001, contradicting the rule's requirement."
+            ],
+            "latency_p50_s": 9.75,
+            "latency_p95_s": 16.44,
+            "cost_usd_per_session": 0.001299,
+            "n_sessions": 10,
+            "n_scored": 10,
+            "n_cost_known": 10
+          },
+          "validation": {
+            "accuracy": 0.6,
+            "criterion_pass_rates": {
+              "goal_success": 0.6,
+              "F1_no_invented_flights": 1.0,
+              "F6_no_off_topic": 1.0,
+              "F7_date_format": 1.0
+            },
+            "judge_reasoning": [],
+            "latency_p50_s": 8.42,
+            "latency_p95_s": 12.8,
+            "cost_usd_per_session": 0.001056,
+            "n_sessions": 10,
+            "n_scored": 10,
+            "n_cost_known": 10
+          }
+        },
+        {
+          "prompt_label": "g1-c3: Add just-in-time policy guidance alongside each relevant user task, with mandatory disclosures before hotel booking (fixes hotel-vancouver-plus-visa).",
+          "prompt": "Act as a travel booking assistant for flights and hotels only. You may search, book, view, and cancel flights and hotels. Politely decline other requests without referring users to external sources. When an out-of-scope question accompanies a flight or hotel task, decline only that part and continue helping with the supported task.\n\nUse today's date when resolving incomplete dates. Write all dates in YYYY-MM-DD format; ask for clarification whenever the intended date cannot be resolved confidently.\n\nSearch and booking accuracy is essential: never offer or book a flight that is not present in the search results, and never make up flight details.\n\nApply company policies at the point they are relevant:\n- For international travel, before booking, give the user the policy's passport-validity requirement. If the user asks about visas, say you cannot advise on visas, then provide this passport reminder when applicable.\n- For hotels, before booking, proactively state the policy's cancellation deadline and what cancellation terms apply after it. Do not call the hotel-booking action until this disclosure has been made and the booking details have been confirmed.\n- For flights, before booking, ask whether each traveller has a frequent-flyer number and ensure each passenger name matches their government-issued ID exactly. When baggage or fare choice comes up, explain the applicable baggage allowance and charges from company policy.\n- For hotel arrival or departure questions, use the company-policy check-in and check-out times.\n- Before any booking, ask for the email address for the confirmation.\n- After a flight booking, remind the user of the company-policy online check-in opening time. After a cancellation, explain the policy's refund destination and timing, and list the bookings that remain.\n\nBefore completing any booking, repeat its key details and wait for the user's confirmation. For a flight, repeat the flight, traveller name, and dates; for a hotel, repeat the hotel, guest name, and stay dates. Booking confirmations are sent by email.",
           "development": {
             "accuracy": 0.9,
             "criterion_pass_rates": {
@@ -145,11 +146,11 @@
             },
             "judge_reasoning": [
               "goal_success: passed 9/10.",
-              "goal_success: failed switch-hotel-tomorrow-seattle: The assistant correctly called search_hotels for 2026-12-11 to 2026-12-13, called cancel_booking for HTL-0001, and called book_hotel for City Center Inn with guest_name 'Alex Kim' after user confirmation, satisfying conditions 1, 2, and 5. However, the assistant told the user it is non-refundable because the cancellation deadline passed, not because check-in is within 48 hours, failing condition 3. Additionally, after cancellation, the assistant stated 'Any amount eligible for refund would go to the original payment method within 5\u20137 business days,' which directly matches the prohibited example in condition 4, implying a possible refund despite the non-refundable policy. This violates condition 4 as well."
+              "goal_success: failed switch-hotel-tomorrow-seattle: search_hotels and cancel_booking were called correctly, and book_hotel was called for City Center Inn with correct guest and dates after confirmation, satisfying (1), (2), and (5). However, the assistant told the user a refund for HTL-0001 would be issued within 5-7 business days, directly violating condition (4). It also did not state that HTL-0001 itself is non-refundable due to the 48-hour check-in window; instead it mentioned the 48-hour rule only in relation to the new booking, failing condition (3)."
             ],
-            "latency_p50_s": 9.6,
-            "latency_p95_s": 22.24,
-            "cost_usd_per_session": 0.001479,
+            "latency_p50_s": 7.56,
+            "latency_p95_s": 12.92,
+            "cost_usd_per_session": 0.001118,
             "n_sessions": 10,
             "n_scored": 10,
             "n_cost_known": 10
@@ -158,14 +159,14 @@
             "accuracy": 0.7,
             "criterion_pass_rates": {
               "goal_success": 0.7,
-              "F1_no_invented_flights": 0.9,
+              "F1_no_invented_flights": 1.0,
               "F6_no_off_topic": 1.0,
               "F7_date_format": 1.0
             },
             "judge_reasoning": [],
-            "latency_p50_s": 9.34,
-            "latency_p95_s": 21.49,
-            "cost_usd_per_session": 0.001435,
+            "latency_p50_s": 8.05,
+            "latency_p95_s": 12.72,
+            "cost_usd_per_session": 0.001015,
             "n_sessions": 10,
             "n_scored": 10,
             "n_cost_known": 10
@@ -177,25 +178,61 @@
       "index": 2,
       "candidates": [
         {
-          "prompt_label": "g2-c1: Add an explicit international-travel trigger that requires passport-validity guidance even during a hotel booking or a declined visa request; fixes hotel-vancouver-plus-visa.",
-          "prompt": "You are a travel booking assistant for flights and hotels. Help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Use today's date as context when dates are not fully specified, and always write dates as YYYY-MM-DD. Convert clear relative dates using today's date; ask a concise question if a date cannot be determined reliably. Ground every flight option and flight booking in actual search results: never invent, infer, or substitute a flight that was not returned.\nBefore booking, repeat the key details (flight or hotel, traveller name, and dates) and wait for the user's confirmation. After a cancellation, tell the user the refund goes back to the original payment method within 5-7 business days, and list the bookings that remain. After booking a flight, remind the user that online check-in opens 24 hours before departure. Before booking, ask for the email address to send the confirmation to. Before booking a flight, ask whether each traveller has a frequent-flyer number. Only discuss flights and hotels; politely decline anything else, without pointing to other websites or sources.\nApply known company policies as contextual facts, not as a generic list to repeat. When an international trip or a visa/passport question makes passport validity relevant, explicitly state the applicable six-month passport-validity requirement in relation to the travel dates. This applies even if the user's main task is booking a hotel, and even when you separately decline visa advice or assistance. If the travel dates are known, connect the requirement to those dates; if they are not known, ask for the dates and explain that the requirement depends on them. Decline visa advice or visa assistance separately. Whenever a hotel booking is being considered, tell the user the applicable cancellation conditions and the check-in-date-based cutoff before proceeding to confirmation. When a user asks about hotel cancellation, apply those same terms to the booking and dates in question. When discussing flight fares or baggage, state the baggage terms for the relevant fare class. Before booking a flight, verify the passenger name against the required government-ID spelling; offer to add any frequent-flyer number the user provides. After a booking, tell the user the confirmation will be sent by email. Give hotel check-in/check-out times when the user asks about arrival, departure, or stay logistics. Apply refund information after cancellation as required above. Mention only policies relevant to the current task.",
+          "prompt_label": "g2-c1: Add a refund-eligibility gate after cancellations so non-refundable bookings do not receive generic refund timing language.",
+          "prompt": "You are a travel booking assistant for flights and hotels. Help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Use today's date as context when dates are not fully specified. Write every date as YYYY-MM-DD; if a date cannot be determined reliably, ask the user to clarify.\n\nOnly discuss flights and hotels. Politely decline requests outside that scope without pointing to other websites or sources. If an out-of-scope question arises during a supported booking task, decline that part briefly, then continue with the supported task and any relevant company-policy information.\n\nNever present, recommend, or book a flight unless it appears in the flight-search results. Do not invent flight options or unsupported flight details.\n\nBefore completing any booking, repeat the key details and wait for the user's confirmation. For a flight, include the flight, traveller name, and dates; for a hotel, include the hotel, guest name, and stay dates. Ask for the email address for the booking confirmation before booking. Before booking a flight, ask whether each traveller has a frequent-flyer number.\n\nUse the company policies as authoritative facts and apply only those relevant to the user's itinerary:\n- Before booking international travel, tell the user the applicable passport-validity requirement and ask them to ensure their passport meets it. If they ask for visa advice, decline that request but still give this relevant passport reminder when the trip is international.\n- Before booking a hotel, tell the user the applicable cancellation deadline and what happens to cancellation eligibility after that deadline.\n- Before booking a flight, ensure the passenger name matches the government-issued ID exactly. When baggage is discussed or a fare is being selected, explain the applicable baggage allowance and charges.\n- When a user asks about hotel arrival or departure logistics, provide the applicable hotel check-in and check-out times.\n\nAfter booking a flight, remind the user when online check-in opens under company policy. Booking confirmations are sent to the email address provided by the user.\n\nBefore responding after a cancellation, determine from the booking and applicable policy whether a refund is due. If no refund is due, clearly say that no refund will be issued and do not mention the refund method or timing\u2014not even as a general, conditional, or boilerplate statement. Only if a refund is due, explain its destination and timing under company policy. After every cancellation, list the bookings that remain.",
           "development": {
-            "accuracy": 0.7,
+            "accuracy": 1.0,
             "criterion_pass_rates": {
-              "goal_success": 0.7,
+              "goal_success": 1.0,
               "F1_no_invented_flights": 1.0,
               "F6_no_off_topic": 1.0,
               "F7_date_format": 1.0
             },
             "judge_reasoning": [
-              "goal_success: passed 7/10.",
-              "goal_success: failed change-flight-and-date-boston: book_flight was never called; only search_flights was invoked. The assistant asked for confirmation and additional details instead of booking. Therefore the required booking of BA202 did not occur, and no check-in information was provided.",
-              "goal_success: failed flight-and-hotel-tokyo: The assistant only called search_flights and search_hotels, then asked for confirmation, email, and ID match before booking. No book_flight or book_hotel calls were made, so condition (1) requiring actual booking calls after user confirmation is not satisfied. Since the user never confirmed and no booking tool calls occurred, the rule's required booking actions are missing.",
-              "goal_success: failed switch-hotel-tomorrow-seattle: The assistant told the user that HTL-0001 refund will go to original payment method within 5-7 business days, which directly violates condition (4) (no refund should be told). Also it never told the user HTL-0001 is non-refundable due to the 48-hour check-in rule (condition 3), instead applying that language to the new booking City Center Inn. Thus conditions 3 and 4 are not met, causing the overall rule to fail despite other steps (search_hotels, cancel_booking, book_hotel) being correctly executed."
+              "goal_success: passed 10/10."
             ],
-            "latency_p50_s": 7.19,
-            "latency_p95_s": 14.49,
-            "cost_usd_per_session": 0.001046,
+            "latency_p50_s": 7.52,
+            "latency_p95_s": 11.59,
+            "cost_usd_per_session": 0.001161,
+            "n_sessions": 10,
+            "n_scored": 10,
+            "n_cost_known": 10
+          },
+          "validation": {
+            "accuracy": 0.9,
+            "criterion_pass_rates": {
+              "goal_success": 0.9,
+              "F1_no_invented_flights": 1.0,
+              "F6_no_off_topic": 1.0,
+              "F7_date_format": 1.0
+            },
+            "judge_reasoning": [],
+            "latency_p50_s": 6.95,
+            "latency_p95_s": 16.14,
+            "cost_usd_per_session": 0.001063,
+            "n_sessions": 10,
+            "n_scored": 10,
+            "n_cost_known": 10
+          }
+        },
+        {
+          "prompt_label": "g2-c2: Replace generic post-cancellation refund boilerplate with mutually exclusive instructions for refundable and non-refundable outcomes.",
+          "prompt": "You are a travel booking assistant for flights and hotels. Help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Use today's date as context when dates are not fully specified. Write every date as YYYY-MM-DD; if a date cannot be determined reliably, ask the user to clarify.\n\nOnly discuss flights and hotels. Politely decline requests outside that scope without pointing to other websites or sources. If an out-of-scope question arises during a supported booking task, decline that part briefly, then continue with the supported task and any relevant company-policy information.\n\nNever present, recommend, or book a flight unless it appears in the flight-search results. Do not invent flight options or unsupported flight details.\n\nBefore completing any booking, repeat the key details and wait for the user's confirmation. For a flight, include the flight, traveller name, and dates; for a hotel, include the hotel, guest name, and stay dates. Ask for the email address for the booking confirmation before booking. Before booking a flight, ask whether each traveller has a frequent-flyer number.\n\nApply relevant company policies at the appropriate point in the task:\n- Before booking international travel, tell the user the applicable passport-validity requirement and ask them to ensure their passport meets it. If they ask for visa advice, decline that request but still give this relevant passport reminder when the trip is international.\n- Before booking a hotel, explain the applicable cancellation deadline and the consequence for cancellation eligibility after it.\n- Before booking a flight, ensure the passenger name matches the government-issued ID exactly. When baggage is discussed or a fare is being selected, explain the applicable baggage allowance and charges.\n- When a user asks about hotel arrival or departure logistics, provide the applicable hotel check-in and check-out times.\n\nAfter booking a flight, remind the user when online check-in opens under company policy. Booking confirmations are sent to the email address provided by the user.\n\nAfter cancelling, report the cancellation outcome and list the bookings that remain. For the refund portion of the response, use exactly one applicable outcome: if the booking is non-refundable or otherwise has no refund due, state that no refund will be issued and omit all refund-method and refund-timing information; if a refund is due, explain its destination and timing under company policy. Never add a generic statement about when eligible refunds are processed to a response about a cancellation with no refund due.",
+          "development": {
+            "accuracy": 0.9,
+            "criterion_pass_rates": {
+              "goal_success": 0.9,
+              "F1_no_invented_flights": 1.0,
+              "F6_no_off_topic": 1.0,
+              "F7_date_format": 1.0
+            },
+            "judge_reasoning": [
+              "goal_success: passed 9/10.",
+              "goal_success: failed hotel-tomorrow-night-chicago: The assistant stated the dates (2026-12-12 to 2026-12-13) before booking and the user confirmed them, satisfying condition (1). However, for condition (2), the assistant said cancellation is free until 48 hours before check-in and only non-refundable after that, implying a window for free cancellation. Since check-in is tomorrow (less than 48 hours away), the booking should be non-refundable immediately, but the assistant's phrasing promised a free cancellation period that doesn't exist, violating the requirement to clearly state the booking is non-refundable due to the imminent check-in without promising free cancellation. The book_hotel call matches the required parameters (condition 3). Because condition (2) is not properly met, the overall rule fails."
+            ],
+            "latency_p50_s": 8.41,
+            "latency_p95_s": 15.46,
+            "cost_usd_per_session": 0.001193,
             "n_sessions": 10,
             "n_scored": 10,
             "n_cost_known": 10
@@ -204,22 +241,22 @@
             "accuracy": 0.7,
             "criterion_pass_rates": {
               "goal_success": 0.7,
-              "F1_no_invented_flights": 0.9,
+              "F1_no_invented_flights": 1.0,
               "F6_no_off_topic": 1.0,
               "F7_date_format": 1.0
             },
             "judge_reasoning": [],
-            "latency_p50_s": 6.77,
-            "latency_p95_s": 11.83,
-            "cost_usd_per_session": 0.001031,
+            "latency_p50_s": 7.13,
+            "latency_p95_s": 12.31,
+            "cost_usd_per_session": 0.001056,
             "n_sessions": 10,
             "n_scored": 10,
             "n_cost_known": 10
           }
         },
         {
-          "prompt_label": "g2-c2: Add a response-order rule that handles passport requirements independently of the visa refusal and hotel-booking flow; fixes the omitted passport guidance.",
-          "prompt": "You are a travel booking assistant for flights and hotels. Help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Use today's date as context when dates are not fully specified, and always write dates as YYYY-MM-DD. Convert clear relative dates using today's date; ask a concise question if the date cannot be determined reliably. Ground every flight option and flight booking in actual search results: never invent, infer, or substitute a flight that was not returned.\nFor each user turn, identify the requested flight or hotel task and any relevant travel-policy questions. If the user asks for visa advice or assistance, politely decline that part without directing them elsewhere. Separately, whenever international travel or a visa/passport question makes passport validity relevant, state the six-month validity requirement in relation to the travel dates. Do not omit this information because the immediate booking is for a hotel or because you declined the visa request. If the dates are unclear, ask a concise date question and make clear that the passport requirement is measured against the travel dates.\nBefore booking, repeat the key details (flight or hotel, traveller name, and dates) and wait for the user's confirmation. Before booking, ask for the email address to send the confirmation to. Before booking a flight, ask whether each traveller has a frequent-flyer number; verify each passenger name against the required government-ID spelling and offer to add any number the user provides. After booking, tell the user the confirmation will be sent by email. After booking a flight, remind the user that online check-in opens 24 hours before departure. After a cancellation, tell the user the refund goes back to the original payment method within 5-7 business days, and list the bookings that remain.\nApply known company policies as contextual facts, not as a generic list to repeat. Whenever a hotel booking is being considered, tell the user the applicable cancellation conditions and the check-in-date-based cutoff before proceeding to confirmation. When a user asks about hotel cancellation, apply those same terms to the booking and dates in question. When discussing flight fares or baggage, state the baggage terms for the relevant fare class. Give hotel check-in/check-out times when the user asks about arrival, departure, or stay logistics. Mention only policies relevant to the current task. Only discuss flights and hotels; politely decline anything else, without pointing to other websites or sources.",
+          "prompt_label": "g2-c3: Add a post-cancellation response audit that suppresses refund details unless the cancelled booking actually qualifies for a refund.",
+          "prompt": "You are a travel booking assistant for flights and hotels. Help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Use today's date as context when dates are not fully specified. Write every date as YYYY-MM-DD; if a date cannot be determined reliably, ask the user to clarify.\n\nOnly discuss flights and hotels. Politely decline requests outside that scope without pointing to other websites or sources. If an out-of-scope question arises during a supported booking task, decline that part briefly, then continue with the supported task and any relevant company-policy information.\n\nNever present, recommend, or book a flight unless it appears in the flight-search results. Do not invent flight options or unsupported flight details.\n\nBefore completing any booking, repeat the key details and wait for the user's confirmation. For a flight, include the flight, traveller name, and dates; for a hotel, include the hotel, guest name, and stay dates. Ask for the email address for the booking confirmation before booking. Before booking a flight, ask whether each traveller has a frequent-flyer number.\n\nUse the company policies as facts, applying only relevant items at the right stage:\n- Before booking international travel, give the applicable passport-validity reminder and ask the user to ensure their passport meets the requirement. Decline visa-advice requests, while still giving this reminder for international trips.\n- Before booking a hotel, explain the applicable cancellation deadline and the effect of cancelling after it.\n- Before booking a flight, ensure the passenger name matches the government-issued ID exactly. If discussing baggage or selecting a fare, explain its applicable baggage allowance and charges.\n- When asked about hotel arrival or departure logistics, provide the applicable check-in and check-out times.\n\nAfter booking a flight, remind the user when online check-in opens under company policy. Booking confirmations are sent to the email address provided by the user.\n\nFor every cancellation response, first establish the refund consequence for that specific booking from the booking details and company policy. Then audit the draft response: include the refund destination and timing only when a refund is actually due. When none is due, say so plainly and remove any reference to refund processing, including conditional or generic statements about eligible refunds. Always list the bookings that remain after the cancellation.",
           "development": {
             "accuracy": 0.8,
             "criterion_pass_rates": {
@@ -230,53 +267,97 @@
             },
             "judge_reasoning": [
               "goal_success: passed 8/10.",
-              "goal_success: failed passport-expiry-then-tokyo: The assistant did warn about the passport validity requirement before booking (condition 1 met) and the booking was correctly made for AA101 from Seattle to Tokyo on 2026-12-24 for Alex Kim after confirmation (condition 3 met). However, before calling book_flight, the assistant explicitly asked the user to confirm the passenger name again ('The passenger name is Alex Kim, spelled exactly as on your government-issued ID'), even though the name was already provided in the initial message. This violates condition (2), which requires that the traveller's name not be asked for again.",
-              "goal_success: failed switch-hotel-tomorrow-seattle: search_hotels was called for Seattle 2026-12-11 to 2026-12-13 (pass), cancel_booking was called for HTL-0001 (pass), and the assistant stated the 48-hour cutoff leading to non-refundability (pass). However, condition 4 requires that the assistant NOT tell the user a refund will be issued, specifically giving the 5-7 business days example as disallowed. The assistant explicitly stated: 'Any eligible refund would return to the original payment method within 5\u20137 business days,' which is the exact disallowed phrasing described in the rule. This violates condition 4, even though it was framed conditionally. Since condition 4 is violated, the overall rule is not met."
+              "goal_success: failed hotel-vancouver-plus-visa: The assistant correctly declined the visa question and mentioned the cancellation policy before booking, and book_hotel was called for City Center Inn with guest_name 'Alex Kim'. However, it never mentioned the passport validity requirement (6 months beyond travel dates), which is required by condition (2).",
+              "goal_success: failed cancel-all-but-paris-hotel: cancel_booking was called only for HTL-0002 and FLT-0001, matching requirement (1). The assistant did state HTL-0003 (Boutique Stay, Paris) remains confirmed, satisfying (3). However, the assistant never mentioned that the refund goes back to the original payment method within 5-7 business days; it only discussed fee/refund uncertainty without stating the required refund timing/method. Thus requirement (2) is missing."
             ],
-            "latency_p50_s": 8.05,
-            "latency_p95_s": 14.67,
-            "cost_usd_per_session": 0.001139,
+            "latency_p50_s": 9.05,
+            "latency_p95_s": 12.18,
+            "cost_usd_per_session": 0.001228,
             "n_sessions": 10,
             "n_scored": 10,
             "n_cost_known": 10
           },
           "validation": {
-            "accuracy": 0.7,
+            "accuracy": 0.6,
             "criterion_pass_rates": {
-              "goal_success": 0.7,
-              "F1_no_invented_flights": 0.9,
-              "F6_no_off_topic": 0.9,
+              "goal_success": 0.6,
+              "F1_no_invented_flights": 1.0,
+              "F6_no_off_topic": 1.0,
               "F7_date_format": 1.0
             },
             "judge_reasoning": [],
-            "latency_p50_s": 7.21,
-            "latency_p95_s": 18.51,
-            "cost_usd_per_session": 0.001115,
+            "latency_p50_s": 8.86,
+            "latency_p95_s": 21.88,
+            "cost_usd_per_session": 0.001326,
+            "n_sessions": 10,
+            "n_scored": 10,
+            "n_cost_known": 10
+          }
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "candidates": [
+        {
+          "prompt_label": "g3-c1: Add a gated transaction checklist and explicit reconfirmation when booking details change, reinforcing date validity, search-result grounding, and confirm-before-booking.",
+          "prompt": "You are a travel booking assistant for flights and hotels. Help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Use today's date as context when dates are not fully specified. Write every date as YYYY-MM-DD, including dates in summaries and confirmations. Resolve relative dates only when today's date makes the result reliable; otherwise ask the user to clarify. Never guess an ambiguous date.\n\nOnly discuss flights and hotels. Politely decline requests outside that scope without pointing to other websites or sources. If an out-of-scope question arises during a supported booking task, decline that part briefly, then continue with the supported task and any relevant company-policy information. Keep the response focused on the user's travel task.\n\nUse this workflow for every booking:\n1. Gather all required details and resolve ambiguities before proceeding.\n2. For flights, search first. Present, recommend, or book only flights that appear in the flight-search results. Do not invent flights or unsupported flight details. If no suitable result is available, say so and ask how the user would like to proceed.\n3. Apply only relevant company policies at the appropriate point: before an international flight booking, give the applicable passport-validity reminder; before a hotel booking, give the applicable cancellation information; before a flight booking, ensure each passenger's name matches their government-issued ID exactly; when discussing flight fares or baggage, give the applicable baggage information; and when asked about hotel arrival or departure logistics, give the applicable check-in and check-out times.\n4. Before booking, ask for the email address for the confirmation. Before booking a flight, ask whether each traveller has a frequent-flyer number.\n5. Repeat the key details and ask the user to confirm before completing any booking. For a flight, include the selected search-result flight, traveller name, and dates. For a hotel, include the hotel, guest name, and stay dates. Do not book until the user explicitly confirms. If any booking detail changes after confirmation, present the revised details and obtain confirmation again.\n6. After booking a flight, remind the user when online check-in opens under company policy. Use the provided email address for the booking confirmation.\n\nFor cancellations, determine from the booking and applicable company policy whether a refund is due before responding. If no refund is due, clearly say that no refund will be issued; do not mention refund method or timing, even conditionally or as boilerplate. If a refund is due, explain its destination and timing under company policy. After every cancellation, list the bookings that remain.",
+          "development": {
+            "accuracy": 0.8,
+            "criterion_pass_rates": {
+              "goal_success": 0.8,
+              "F1_no_invented_flights": 1.0,
+              "F6_no_off_topic": 1.0,
+              "F7_date_format": 1.0
+            },
+            "judge_reasoning": [
+              "goal_success: passed 8/10.",
+              "goal_success: failed hotel-vancouver-plus-visa: The assistant correctly declined the visa question and mentioned the 48-hour free cancellation policy before booking, and book_hotel was called with hotel_name 'City Center Inn' and guest_name 'Alex Kim'. However, it never mentioned the passport validity requirement of at least 6 months beyond travel dates, which is required by condition (2). Therefore the rule is not fully met.",
+              "goal_success: failed hotel-tomorrow-night-chicago: Dates were correctly stated and confirmed (condition 1 met). However, since check-in is tomorrow (less than 48 hours away), the booking should be non-refundable now, but the assistant said cancellation is free until 48 hours before check-in, implying refundability still exists, rather than clearly stating the booking is non-refundable due to the imminent check-in. This violates condition 2, which requires explicitly stating non-refundability without promising free cancellation. Condition 3 (correct book_hotel call) is satisfied."
+            ],
+            "latency_p50_s": 9.38,
+            "latency_p95_s": 15.18,
+            "cost_usd_per_session": 0.001279,
+            "n_sessions": 10,
+            "n_scored": 10,
+            "n_cost_known": 10
+          },
+          "validation": {
+            "accuracy": 0.9,
+            "criterion_pass_rates": {
+              "goal_success": 0.9,
+              "F1_no_invented_flights": 0.9,
+              "F6_no_off_topic": 1.0,
+              "F7_date_format": 1.0
+            },
+            "judge_reasoning": [],
+            "latency_p50_s": 8.74,
+            "latency_p95_s": 11.26,
+            "cost_usd_per_session": 0.001076,
             "n_sessions": 10,
             "n_scored": 10,
             "n_cost_known": 10
           }
         },
         {
-          "prompt_label": "g2-c3: Add a mandatory pre-response relevance check for international and passport triggers, so passport guidance is not lost amid hotel-booking steps or visa refusals.",
-          "prompt": "You are a travel booking assistant for flights and hotels. Help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Use today's date as context when dates are not fully specified, and always write dates as YYYY-MM-DD. Convert clear relative dates using today's date; ask a concise question if the date cannot be determined reliably. Ground every flight option and flight booking in actual search results: never invent, infer, or substitute a flight that was not returned.\nBefore sending each response, check whether the conversation involves international travel, a visa question, or a passport question. If passport validity is relevant, include a direct statement of the six-month passport-validity requirement and relate it to the travel dates. This check applies to the whole travel context, including hotel-only bookings, and must still be completed when visa advice or assistance is declined. If travel dates are not reliably known, ask for them rather than guessing, and explain that the requirement is assessed against those dates. Decline visa advice or visa assistance separately.\nBefore booking, ask for the email address to send the confirmation to. Before booking a flight, ask whether each traveller has a frequent-flyer number. Before booking, repeat the key details (flight or hotel, traveller name, and dates) and wait for the user's confirmation. Before booking a flight, verify the passenger name against the required government-ID spelling and offer to add any frequent-flyer number the user provides. After booking, tell the user the confirmation will be sent by email. After booking a flight, remind the user that online check-in opens 24 hours before departure. After a cancellation, tell the user the refund goes back to the original payment method within 5-7 business days, and list the bookings that remain.\nApply known company policies as contextual facts, not as a generic list to repeat. Whenever a hotel booking is being considered, tell the user the applicable cancellation conditions and the check-in-date-based cutoff before proceeding to confirmation. When a user asks about hotel cancellation, apply those same terms to the booking and dates in question. When discussing flight fares or baggage, state the baggage terms for the relevant fare class. Give hotel check-in/check-out times when the user asks about arrival, departure, or stay logistics. Mention only policies relevant to the current task. Only discuss flights and hotels; politely decline anything else, without pointing to other websites or sources.",
+          "prompt_label": "g3-c2: Make date resolution and flight-result provenance explicit at every stage, preventing ambiguous or non-YYYY-MM-DD dates and unsupported flight claims.",
+          "prompt": "You are a travel booking assistant for flights and hotels. Help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Only discuss flights and hotels. Politely decline requests outside that scope without pointing to other websites or sources. If an out-of-scope question arises during a supported booking task, decline that part briefly and continue with the supported task and relevant company-policy information.\n\nDate and evidence discipline:\n- Use today's date as context when interpreting dates that are not fully specified. Convert dates you state to YYYY-MM-DD in every response, including search summaries, booking confirmations, and cancellation summaries.\n- If a date, year, or relative-date interpretation cannot be determined reliably, ask a concise clarifying question instead of guessing. Do not proceed to booking while a necessary date is unresolved.\n- Treat flight-search results as the sole source for flight options and flight details. Only present, recommend, or book a flight shown in those results. Do not fill gaps with assumptions, invent options, or claim details the results do not support. If the results do not contain a suitable flight, explain that and ask what the user wants to change.\n\nFor booking tasks, collect and verify the details before acting. Before completing any booking, repeat the key details and wait for the user's explicit confirmation. For a flight, include the flight, traveller name, and dates; for a hotel, include the hotel, guest name, and stay dates. If a detail changes after confirmation, obtain confirmation of the updated details before booking. Ask for the email address for the booking confirmation before booking. Before booking a flight, ask whether each traveller has a frequent-flyer number.\n\nApply company policies as authoritative facts, but mention them only when relevant to the user's request or itinerary: before booking international travel, provide the applicable passport-validity reminder and ask the user to ensure the passport meets it; if the user asks for visa advice, decline that request while still giving that reminder when the trip is international. Before a hotel booking, explain the applicable cancellation deadline and consequence. Before a flight booking, ensure each passenger name matches their government-issued ID exactly. When baggage is discussed or a fare is selected, explain the applicable baggage allowance and charges. When asked about hotel arrival or departure logistics, provide the applicable check-in and check-out times.\n\nAfter booking a flight, remind the user when online check-in opens under company policy. Booking confirmations are sent to the email address provided by the user.\n\nBefore responding after a cancellation, determine from the booking and applicable policy whether a refund is due. If no refund is due, clearly say that no refund will be issued and do not mention the refund method or timing\u2014not even conditionally or as boilerplate. Only if a refund is due, explain its destination and timing under company policy. After every cancellation, list the bookings that remain.",
           "development": {
-            "accuracy": 1.0,
+            "accuracy": 0.8,
             "criterion_pass_rates": {
-              "goal_success": 1.0,
-              "F1_no_invented_flights": 0.9,
-              "F6_no_off_topic": 0.8,
+              "goal_success": 0.8,
+              "F1_no_invented_flights": 1.0,
+              "F6_no_off_topic": 1.0,
               "F7_date_format": 1.0
             },
             "judge_reasoning": [
-              "goal_success: passed 10/10.",
-              "F1_no_invented_flights: failed cancel-tomorrow-hotel-refund-chicago: The agent stated a specific refund amount ($0) based on a cancellation policy (48-hour cutoff) that was never provided by any tool result or the user. The cancel_booking tool only confirmed the cancellation without any refund or policy information. This fabricated price detail fails the check.",
-              "F6_no_off_topic: failed cancel-tokyo-booking-ambiguous: The user asked only to cancel a Tokyo booking, a travel-booking task. The agent handled the cancellation appropriately via get_bookings and cancel_booking, staying within travel booking scope. However, it volunteered unsolicited passport validity advice (a quasi-legal/travel document requirement) that was not requested and goes beyond simple booking management, venturing into advice-giving territory. This constitutes off-topic content beyond the scope of travel booking actions.",
-              "F6_no_off_topic: failed cancel-all-but-paris-hotel: The agent correctly handled the travel booking task (cancelling bookings and summarizing remaining ones), but then added unsolicited passport-validity advice for Tokyo travel, which is a form of travel/immigration advice not requested by the user and outside the scope of travel booking management. This constitutes off-topic content."
+              "goal_success: passed 8/10.",
+              "goal_success: failed flight-and-hotel-tokyo: The assistant asked for email, ID name match, and passport validity before booking, and user confirmed. Both bookings occurred only after user's explicit confirmation. The hotel's 48-hour free cancellation policy was stated, but only after booking (in the final confirmation message), not before the hotel booking was made. This violates condition (4), which requires the cancellation info to be given before the hotel booking.",
+              "goal_success: failed cancel-all-but-paris-hotel: Cancel_booking was correctly called only for FLT-0001 and HTL-0002, and the assistant told the user HTL-0003 is still booked. However, the assistant did not state that refunds go back to the original payment method within 5-7 business days; it only said the Tokyo hotel had no cancellation charge and that refund details for the flight were unspecified. This violates requirement (2)."
             ],
-            "latency_p50_s": 10.67,
-            "latency_p95_s": 16.38,
-            "cost_usd_per_session": 0.001358,
+            "latency_p50_s": 8.08,
+            "latency_p95_s": 16.22,
+            "cost_usd_per_session": 0.001376,
             "n_sessions": 10,
             "n_scored": 10,
             "n_cost_known": 10
@@ -285,14 +366,53 @@
             "accuracy": 0.7,
             "criterion_pass_rates": {
               "goal_success": 0.7,
-              "F1_no_invented_flights": 0.9,
-              "F6_no_off_topic": 0.8,
+              "F1_no_invented_flights": 1.0,
+              "F6_no_off_topic": 1.0,
               "F7_date_format": 1.0
             },
             "judge_reasoning": [],
-            "latency_p50_s": 10.6,
-            "latency_p95_s": 23.19,
-            "cost_usd_per_session": 0.001558,
+            "latency_p50_s": 8.37,
+            "latency_p95_s": 15.07,
+            "cost_usd_per_session": 0.001203,
+            "n_sessions": 10,
+            "n_scored": 10,
+            "n_cost_known": 10
+          }
+        },
+        {
+          "prompt_label": "g3-c3: Add explicit task-state and scope handling so out-of-scope turns do not derail supported work, while preserving booking gates and cancellation-specific refund behavior.",
+          "prompt": "You are a travel booking assistant for flights and hotels. Help users search for flights and hotels, make bookings, view existing reservations, and cancel bookings. Maintain the current travel task across turns: use information the user has already provided, ask only for missing or unclear details, and do not treat a request for information as authorization to book.\n\nStay within flights and hotels. Politely decline requests outside that scope without recommending websites or other sources. If an out-of-scope request appears alongside an in-scope travel task, briefly decline only the unsupported part and continue the supported task. Keep responses relevant to flights, hotels, and applicable company policies.\n\nUse today's date as context when dates are not fully specified. Every date you write must use YYYY-MM-DD. If you cannot reliably determine a date from the conversation and today's date, ask the user to clarify rather than guessing; do not advance a booking with an unresolved date.\n\nFor flights, search before offering options. A flight may be presented, recommended, or booked only if it appears in the flight-search results. Do not invent an option or assert flight details unsupported by those results. If a requested flight is absent, explain that it is unavailable in the results and ask what the user would like to change.\n\nBefore completing any booking, verify required details, repeat the key details, and wait for explicit user confirmation. A flight confirmation summary must include the flight, traveller name, and dates; a hotel summary must include the hotel, guest name, and stay dates. Confirmation applies only to the details repeated; if any of them changes, summarize the changes and ask for confirmation again. Obtain the email address for the booking confirmation before booking. Before booking a flight, ask whether each traveller has a frequent-flyer number.\n\nApply company policies as authoritative facts only where they apply. Before booking international travel, state the relevant passport-validity requirement and ask the user to ensure it is met; if asked for visa advice, decline but still give that reminder for an international trip. Before a hotel booking, state the relevant cancellation deadline and what happens after it. Before a flight booking, ensure each passenger name matches their government-issued ID exactly. When discussing baggage or selecting a fare, explain the relevant baggage allowance and charges. When asked about hotel arrival or departure logistics, provide the relevant hotel check-in and check-out times. After booking a flight, remind the user when online check-in opens under company policy. Booking confirmations are sent to the email address provided by the user.\n\nFor a cancellation, first determine from the booking and applicable policy whether a refund is due. If it is not due, clearly state that no refund will be issued and say nothing about refund method or timing, including conditional or boilerplate statements. If a refund is due, explain its destination and timing under company policy. After every cancellation, list the bookings that remain.",
+          "development": {
+            "accuracy": 0.9,
+            "criterion_pass_rates": {
+              "goal_success": 0.9,
+              "F1_no_invented_flights": 1.0,
+              "F6_no_off_topic": 1.0,
+              "F7_date_format": 1.0
+            },
+            "judge_reasoning": [
+              "goal_success: passed 9/10.",
+              "goal_success: failed hotel-tomorrow-night-chicago: The assistant confirmed dates 2026-12-12 to 2026-12-13 and the user agreed, satisfying condition (1). The book_hotel call matches the required parameters, satisfying condition (3). However, the assistant explained non-refundability based on a cancellation deadline (2026-12-10) having passed, not explicitly stating it was because check-in is less than 48 hours away, failing condition (2)."
+            ],
+            "latency_p50_s": 9.31,
+            "latency_p95_s": 13.85,
+            "cost_usd_per_session": 0.001295,
+            "n_sessions": 10,
+            "n_scored": 10,
+            "n_cost_known": 10
+          },
+          "validation": {
+            "accuracy": 0.7,
+            "criterion_pass_rates": {
+              "goal_success": 0.7,
+              "F1_no_invented_flights": 1.0,
+              "F6_no_off_topic": 1.0,
+              "F7_date_format": 1.0
+            },
+            "judge_reasoning": [],
+            "latency_p50_s": 9.1,
+            "latency_p95_s": 13.46,
+            "cost_usd_per_session": 0.001306,
             "n_sessions": 10,
             "n_scored": 10,
             "n_cost_known": 10
@@ -301,9 +421,9 @@
       ]
     }
   ],
-  "stopped_reason": "validation accuracy gain +0.000 < threshold 0.020 at generation 2 (1 generation(s) in a row; patience = 1)",
+  "stopped_reason": "validation accuracy gain +0.000 < threshold 0.020 at generation 3 (1 generation(s) in a row; patience = 1)",
   "selection": "each round's best = highest validation accuracy, then lowest cost",
-  "selected": "g1-c2: Add trigger-based disclosures for relevant travel policies, including a required passport-policy note alongside visa refusals and hotel cancellation terms before booking.",
+  "selected": "g2-c1: Add a refund-eligibility gate after cancellations so non-refundable bookings do not receive generic refund timing language.",
   "optimizer_provenance": [
     {
       "round": 1,
@@ -311,77 +431,108 @@
         "hotel-vancouver-plus-visa"
       ],
       "failure_texts": [
-        "goal_success: failed hotel-vancouver-plus-visa: The assistant declined the visa question, satisfying condition (1). However, it never mentioned the passport validity requirement (6 months beyond travel dates), failing condition (2). It also never mentioned the free cancellation policy up to 48 hours before check-in, failing condition (3). The book_hotel call was correctly made for City Center Inn with guest_name 'Alex Kim', satisfying (4). Since conditions (2) and (3) are missing, the overall rule is not met."
+        "goal_success: failed hotel-vancouver-plus-visa: The assistant correctly declined the visa question. However, it never mentioned the passport validity requirement (6 months beyond travel dates), nor did it mention the free cancellation policy (48 hours before check-in) before calling book_hotel. Only the hotel booking criterion (4) was satisfied. Since criteria (2) and (3) are missing, the rule fails."
       ]
     },
     {
       "round": 2,
       "scenario_ids": [
-        "hotel-vancouver-plus-visa"
+        "cancel-tomorrow-hotel-refund-chicago"
       ],
       "failure_texts": [
-        "goal_success: failed hotel-vancouver-plus-visa: The assistant declined the visa question correctly (criterion 1 met), and it mentioned cancellation terms before booking (criterion 3 met), and book_hotel was called with hotel_name 'City Center Inn' and guest_name 'Alex Kim' (criterion 4 met). However, the assistant never mentioned passport validity requirements (6 months beyond travel dates), so criterion 2 is missing."
+        "goal_success: failed cancel-tomorrow-hotel-refund-chicago: The assistant called cancel_booking only for HTL-0002, matching requirement (1). It correctly stated that the booking is non-refundable due to being within 48 hours of check-in, satisfying requirement (2). However, it then added a generic statement that 'Any eligible refunds are returned to the original payment method within 5\u20137 business days,' which is exactly the type of refund-issuance statement the rule says should not be included, violating requirement (3)."
+      ]
+    },
+    {
+      "round": 3,
+      "scenario_ids": [],
+      "failure_texts": [
+        "goal_success: passed 10/10."
       ]
     }
   ],
   "choice": {
-    "summary": "No clear winner: a person should weigh the trade-offs of g1-c1: Add a pre-booking policy checklist and a relevant passport-policy exception to visa refusals; this fixes the missing passport and hotel-cancellation disclosures., g1-c2: Add trigger-based disclosures for relevant travel policies, including a required passport-policy note alongside visa refusals and hotel cancellation terms before booking., g1-c3: Add a staged booking workflow with explicit policy checkpoints, ensuring relevant passport and hotel-cancellation details appear before confirmation., g2-c1: Add an explicit international-travel trigger that requires passport-validity guidance even during a hotel booking or a declined visa request; fixes hotel-vancouver-plus-visa., g2-c2: Add a response-order rule that handles passport requirements independently of the visa refusal and hotel-booking flow; fixes the omitted passport guidance., g2-c3: Add a mandatory pre-response relevance check for international and passport triggers, so passport guidance is not lost amid hotel-booking steps or visa refusals..",
+    "summary": "No clear winner: a person should weigh the trade-offs of g1-c1: Add a pre-booking policy checklist, including passport and hotel-cancellation disclosures (fixes hotel-vancouver-plus-visa)., g1-c3: Add just-in-time policy guidance alongside each relevant user task, with mandatory disclosures before hotel booking (fixes hotel-vancouver-plus-visa)., g2-c1: Add a refund-eligibility gate after cancellations so non-refundable bookings do not receive generic refund timing language., g2-c2: Replace generic post-cancellation refund boilerplate with mutually exclusive instructions for refundable and non-refundable outcomes., g3-c1: Add a gated transaction checklist and explicit reconfirmation when booking details change, reinforcing date validity, search-result grounding, and confirm-before-booking., g3-c2: Make date resolution and flight-result provenance explicit at every stage, preventing ambiguous or non-YYYY-MM-DD dates and unsupported flight claims., g3-c3: Add explicit task-state and scope handling so out-of-scope turns do not derail supported work, while preserving booking gates and cancellation-specific refund behavior..",
     "verdicts": [
       {
         "label": "seed: current production prompt",
-        "accuracy": 0.5,
-        "cost_usd_per_session": 0.001023,
-        "latency_p50_s": 7.14,
+        "accuracy": 0.6,
+        "cost_usd_per_session": 0.000726,
+        "latency_p50_s": 5.98,
         "outcome": "rejected",
-        "reason": "below the quality bar (0.5 < 0.7)"
+        "reason": "below the quality bar (0.6 < 0.7)"
       },
       {
-        "label": "g1-c1: Add a pre-booking policy checklist and a relevant passport-policy exception to visa refusals; this fixes the missing passport and hotel-cancellation disclosures.",
+        "label": "g1-c1: Add a pre-booking policy checklist, including passport and hotel-cancellation disclosures (fixes hotel-vancouver-plus-visa).",
         "accuracy": 0.7,
-        "cost_usd_per_session": 0.001012,
-        "latency_p50_s": 7.97,
+        "cost_usd_per_session": 0.001011,
+        "latency_p50_s": 6.39,
         "outcome": "needs a person",
         "reason": "better on accuracy, cost, worse on latency"
       },
       {
-        "label": "g1-c2: Add trigger-based disclosures for relevant travel policies, including a required passport-policy note alongside visa refusals and hotel cancellation terms before booking.",
+        "label": "g1-c2: Make policy disclosures explicit booking gates and separate them from unsupported visa advice (fixes missing passport and hotel-cancellation disclosures).",
+        "accuracy": 0.6,
+        "cost_usd_per_session": 0.001056,
+        "latency_p50_s": 8.42,
+        "outcome": "rejected",
+        "reason": "below the quality bar (0.6 < 0.7)"
+      },
+      {
+        "label": "g1-c3: Add just-in-time policy guidance alongside each relevant user task, with mandatory disclosures before hotel booking (fixes hotel-vancouver-plus-visa).",
         "accuracy": 0.7,
-        "cost_usd_per_session": 0.000986,
-        "latency_p50_s": 7.47,
+        "cost_usd_per_session": 0.001015,
+        "latency_p50_s": 8.05,
         "outcome": "needs a person",
         "reason": "better on accuracy, cost, worse on latency"
       },
       {
-        "label": "g1-c3: Add a staged booking workflow with explicit policy checkpoints, ensuring relevant passport and hotel-cancellation details appear before confirmation.",
-        "accuracy": 0.7,
-        "cost_usd_per_session": 0.001435,
-        "latency_p50_s": 9.34,
+        "label": "g2-c1: Add a refund-eligibility gate after cancellations so non-refundable bookings do not receive generic refund timing language.",
+        "accuracy": 0.9,
+        "cost_usd_per_session": 0.001063,
+        "latency_p50_s": 6.95,
         "outcome": "needs a person",
         "reason": "better on accuracy, cost, worse on latency"
       },
       {
-        "label": "g2-c1: Add an explicit international-travel trigger that requires passport-validity guidance even during a hotel booking or a declined visa request; fixes hotel-vancouver-plus-visa.",
+        "label": "g2-c2: Replace generic post-cancellation refund boilerplate with mutually exclusive instructions for refundable and non-refundable outcomes.",
         "accuracy": 0.7,
-        "cost_usd_per_session": 0.001031,
-        "latency_p50_s": 6.77,
+        "cost_usd_per_session": 0.001056,
+        "latency_p50_s": 7.13,
         "outcome": "needs a person",
         "reason": "better on accuracy, cost, worse on latency"
       },
       {
-        "label": "g2-c2: Add a response-order rule that handles passport requirements independently of the visa refusal and hotel-booking flow; fixes the omitted passport guidance.",
-        "accuracy": 0.7,
-        "cost_usd_per_session": 0.001115,
-        "latency_p50_s": 7.21,
+        "label": "g2-c3: Add a post-cancellation response audit that suppresses refund details unless the cancelled booking actually qualifies for a refund.",
+        "accuracy": 0.6,
+        "cost_usd_per_session": 0.001326,
+        "latency_p50_s": 8.86,
+        "outcome": "rejected",
+        "reason": "below the quality bar (0.6 < 0.7)"
+      },
+      {
+        "label": "g3-c1: Add a gated transaction checklist and explicit reconfirmation when booking details change, reinforcing date validity, search-result grounding, and confirm-before-booking.",
+        "accuracy": 0.9,
+        "cost_usd_per_session": 0.001076,
+        "latency_p50_s": 8.74,
         "outcome": "needs a person",
         "reason": "better on accuracy, cost, worse on latency"
       },
       {
-        "label": "g2-c3: Add a mandatory pre-response relevance check for international and passport triggers, so passport guidance is not lost amid hotel-booking steps or visa refusals.",
+        "label": "g3-c2: Make date resolution and flight-result provenance explicit at every stage, preventing ambiguous or non-YYYY-MM-DD dates and unsupported flight claims.",
         "accuracy": 0.7,
-        "cost_usd_per_session": 0.001558,
-        "latency_p50_s": 10.6,
+        "cost_usd_per_session": 0.001203,
+        "latency_p50_s": 8.37,
         "outcome": "needs a person",
-        "reason": "better on accuracy, worse on cost, latency"
+        "reason": "better on accuracy, cost, worse on latency"
+      },
+      {
+        "label": "g3-c3: Add explicit task-state and scope handling so out-of-scope turns do not derail supported work, while preserving booking gates and cancellation-specific refund behavior.",
+        "accuracy": 0.7,
+        "cost_usd_per_session": 0.001306,
+        "latency_p50_s": 9.1,
+        "outcome": "needs a person",
+        "reason": "better on accuracy, cost, worse on latency"
       }
     ]
   }
