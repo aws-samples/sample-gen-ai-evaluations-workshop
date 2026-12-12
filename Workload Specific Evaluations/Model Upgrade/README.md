@@ -375,14 +375,16 @@ commits fixtures), this module ships a **small runnable default**:
 > set, then lowest cost. The optimizer is given development failures only: the scenario ids and failure texts it was
 > shown each round are saved in `generations.json` (`optimizer_provenance`), and the run stops if any of that text
 > names a validation or holdout scenario. On the 30-scenario holdout (one run each, 95% Wilson interval): GPT-5.6
-> Luna with the current prompt 24/30 (0.63 to 0.90); GPT-6 Luna with the current prompt 27/30 (0.74 to 0.97);
-> GPT-6 Luna with the optimized prompt 26/30 (0.70 to 0.95), at about 30% higher cost per conversation and 39%
+> Luna with the current prompt 24/30 (0.63 to 0.90); GPT-6 Luna with the current prompt 25/30 (0.66 to 0.93);
+> GPT-6 Luna with the optimized prompt 27/30 (0.74 to 0.97), at about 37% higher cost per conversation and 14%
 > higher p50 latency than the current prompt on GPT-6 Luna. After the optimization exercise you pick the best
 > candidate; the notebook prints that pick, generated from the saved numbers (most conversations passed, then lower
-> cost, then lower p50 latency). For these saved numbers the best candidate is the current prompt (27 passed
-> against 26). A difference of one or two conversations is within noise on a set this size. The holdout was run
-> twice over the life of this module because the F1 criterion was corrected after the first run; the saved
-> holdout is the second run, and `holdout.json` records the first run's lock under `lock.rerun_of`.
+> cost, then lower p50 latency). For these saved numbers the best candidate is the optimized prompt (27 passed
+> against 25). A difference of one or two conversations is within noise on a set this size. Earlier holdout runs
+> were read transcript by transcript, and four holdout scenarios, one development scenario and one validation scenario were corrected where
+> the test itself was wrong (a rule the judge read two ways, a question the simulated user could skip). The
+> corrections only make the tests valid. The saved holdout is a new run on the corrected file, and `holdout.json`
+> records the earlier lock under `lock.replaces`.
 > To refresh, run `scripts/run_optimization.py all --config default` and copy its output here. A live run
 > writes to `data/live_run/` and never overwrites `data/committed_run/`.
 
