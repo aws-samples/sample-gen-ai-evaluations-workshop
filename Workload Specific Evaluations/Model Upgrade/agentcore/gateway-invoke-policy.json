@@ -1,0 +1,12 @@
+{
+  "_comment": "Template. live_run.setup() fills in REGION, ACCOUNT_ID and GATEWAY_ID and writes gateway-invoke-policy.generated.json, which agentcore.json attaches to the Runtime role.",
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InvokeModuleGateway",
+      "Effect": "Allow",
+      "Action": "bedrock-agentcore:InvokeGateway",
+      "Resource": "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:gateway/GATEWAY_ID"
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+# Workload and scoring (same stack as the Chatbot module)
+strands-agents>=1.65.0
+strands-agents-evals>=1.10.0
+
+# AWS and AgentCore SDK (Runtime, Gateway, Evaluations)
+boto3>=1.43.119          # exposes bedrock-agentcore-control (CreateGateway + inference targetConfiguration)
+bedrock-agentcore==1.25.0   # pinned to the version this module was built and smoke-tested against
+
+# Model client used through the Gateway (Responses and Chat Completions)
+openai>=3.39.0
+httpx
+
+# Notebook
+pandas
+jinja2                      # pandas Styler (the notebook tables) needs it; no other requirement pulls it in
+
+# Tests (offline, no AWS): `python -m pytest tests`
+pytest
+
+# --- AgentCore CLI (installed separately, not a pip package) ---------------
+# The single inference Gateway is provisioned via boto3 bedrock-agentcore-control
+# (the GA CLI's `add gateway-target` covers MCP/HTTP/Runtime targets, not inference).
+# The CLI is used for Runtime deploy, custom evaluators, and `eval ondemand simulate`:
+#   npm install -g @aws/agentcore@1.0.0
+# Verified against: AgentCore CLI 1.0.0, bedrock-agentcore 1.25.0, botocore 1.43.119.
