@@ -109,6 +109,16 @@ A module can keep its own `model_config.py` for settings that are specific to it
 
 Claude Sonnet 5 rejects the `temperature` and `top_p` parameters, so do not send them.
 
+### Unit tests (optional)
+
+Put offline unit tests in a `tests/` folder inside your module, in files named `test_*.py`. They must not call AWS or the network. List any extra packages the tests need in `tests/requirements.txt`. For a heavy optional package, skip the test when it is missing with `pytest.importorskip("<package>")`.
+
+CI finds these folders and runs them on every pull request. To run them all locally, from the repository root:
+
+```bash
+python .github/scripts/run_tests.py
+```
+
 
 ## Licensing
 

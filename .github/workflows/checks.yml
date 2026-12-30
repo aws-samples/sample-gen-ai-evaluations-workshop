@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -53,17 +55,23 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # Each module's extra test dependencies come from its tests/requirements.txt.
       - run: pip install pytest==8.4.2 pandas boto3 python-dotenv
 
-      - name: eval-builder plugin
-        run: python -m pytest -q plugins/eval-builder/tests
+      # Finds every tests/ folder with test_*.py files (CONTRIBUTING.md, "Unit tests (optional)").
+      - name: Module unit tests (no Docker, Harbor, or AWS calls)
+        env:
+          AWS_REGION: us-east-1  # some suites build ARNs; none call AWS
+        run: python .github/scripts/run_tests.py
 
-      - name: Coding Assistant module (no Docker, Harbor, or AWS needed)
-        working-directory: Workload Specific Evaluations/Coding Assistant
-        run: python -m pytest -q tests_local
+      - name: Model Upgrade gold sets are valid
+        working-directory: Workload Specific Evaluations/Model Upgrade
+        run: python scripts/validate_gold_sets.py
 
   skills:
     name: Interactive Learning skill files
@@ -71,6 +79,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Validate SKILL and CHALLENGE files
         working-directory: Interactive Learning
         run: bash meta/validate_skills.sh
