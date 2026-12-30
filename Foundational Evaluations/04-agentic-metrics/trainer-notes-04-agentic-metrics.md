@@ -176,7 +176,7 @@ flowchart LR
 
 > Say: "This function does two things at once: it checks accuracy *and* extracts operational metrics. The accuracy check is the regex parsing XML tags from the agent's response. The operational check pulls tokens, time, and tool calls from the Strands metrics object. In production, you'd split these into separate collectors. Here they're combined to keep the notebook compact."
 
-**Point out the fragility:** The regex expects `<pop>` and `<area>` XML tags with pure numbers inside. Smaller models often fail this (in one run, Nova Micro missed the tags on 2 of 3 cities). They'll add commas, write "approximately 8.4 million", or skip the tags entirely. When that happens, the function throws a `ValueError`. This is intentional: it demonstrates that structured output is a capability you have to evaluate, not assume.
+**Point out the fragility:** The regex expects `<pop>` and `<area>` XML tags with pure numbers inside. Smaller models often fail this (in one run, Nova Micro missed the tags on 2 of 3 cities). They'll add commas, write "approximately 8.4 million", or skip the tags entirely. When that happens, the function raises a `ValueError`, and the code that calls it catches the error and counts the case as a failed answer (Section 7 prints `Outcome: failed`, Section 10 counts it under `failed`). The point to make: structured output is a capability you have to evaluate, not assume, so a format failure is recorded as a result, not left to stop the run.
 
 #### Section 5: Agent Tools (Cell 10)
 
@@ -190,9 +190,9 @@ Quick pass. The key insight is that timeout tuning is an evaluation design choic
 
 #### Section 7: Single Agent Baseline (Cells 14-17)
 
-This is the first live execution. **Expect failures some of the time.** The notebooks ship without saved outputs, so what participants see depends on the run. A common failure: the web search tool returns an error or no results, Nova Micro answers `<pop>N/A</pop>`, and the evaluation function raises a `ValueError`.
+This is the first live execution. **Expect failures some of the time.** The notebooks ship without saved outputs, so what participants see depends on the run. A common failure: the web search tool returns an error or no results, Nova Micro answers `<pop>N/A</pop>` or `<area>unknown</area>`, and cell 17 prints `Failed (XML tags not found in reply)` and `Outcome: failed` instead of the error percentages.
 
-> Say (if it failed): "Look at what just happened, and read the trace before you blame the model. If the web search tool returned an error, the tool failed, not Nova Micro. The model then said it couldn't find the data and put N/A in the XML tags, and our evaluation function raised an error because it got N/A instead of a number. Record those as two separate findings: a tool failure, and an evaluation function that needs better handling for non-numeric XML content. One run doesn't tell you how reliable Nova Micro is with web search. You need more runs for that, which is where Section 10 goes."
+> Say (if it failed): "Look at what just happened, and read the trace before you blame the model. If the web search tool returned an error, the tool failed, not Nova Micro. The model then said it couldn't find the data and put N/A in the XML tags, and our evaluation counted the answer as failed because it got N/A instead of a number. Record those as two separate findings: a tool failure, and a format failure that the evaluation caught and scored. One run doesn't tell you how reliable Nova Micro is with web search. You need more runs for that, which is where Section 10 goes."
 
 **Loop limits.** Every agent call has Strands `limits` (set in Section 6: 6 turns and 15,000 tokens for one city question). If an agent reaches a limit, it stops between turns with `stop_reason` `limit_turns` or `limit_total_tokens`, and the notebook prints "Budget exceeded" instead of a score. Point out that this is a third kind of outcome: not a right answer and not a wrong one. Counting it separately keeps cost problems from showing up as accuracy problems.
 
@@ -255,7 +255,7 @@ Two new pieces: the `calculate` tool and multi-city random sampling.
 
 **Point out the `eval()` concern:** The calculator tool uses Python's `eval()` with a character allowlist. This is a teaching moment.
 
-> Say: "Yes, this uses eval(). In production, never do this. The character allowlist mitigates injection but doesn't eliminate it. For a workshop notebook it's fine. In production, use a proper expression parser or a sandboxed code interpreter like the one in Section 11."
+> Say: "Yes, this uses eval(). In production, never do this. The character allowlist mitigates injection but doesn't eliminate it. For a workshop notebook it's fine. In production, use a proper expression parser or a sandboxed code interpreter. Section 11 shows both."
 
 **Random sampling without a seed:** Results will differ between participants. Frame this as a feature, not a bug.
 
@@ -277,19 +277,26 @@ The 20-case dataset spans 5 categories:
 | Code execution | 4 | code_interpreter |
 | General knowledge | 2 | none |
 
-**A critical env requirement:** `BYPASS_TOOL_CONSENT=true` must be set or `file_write` calls hang waiting for user confirmation that never comes. The notebook sets this via `os.environ`.
+**The tools in cell 34:**
 
-> Say: "This flag is the kind of thing that costs you an hour of debugging if you miss it. The notebook sets it explicitly, but if you're building your own evaluation harness, put it in your checklist."
+| Tool | Where it comes from | What to point out |
+|------|---------------------|-------------------|
+| `calculator` | A local `@tool` in the cell | It parses the expression with Python's `ast` module and allows only numbers, arithmetic operators and `sqrt()`. Compare it with the `eval()` calculator in Section 10. |
+| `file_read`, `file_write` | `make_read(name="file_read")` and `make_write(name="file_write")` from `strands.vended_tools` | The Strands SDK ships these tools (strands-agents 1.63.0 or later). The `name=` argument keeps the names the dataset expects. They take absolute paths only, so the agent is told the notebook's folder. |
+| `code_interpreter` | A local `@tool` over `code_session` from `bedrock-agentcore` | The code runs in an Amazon Bedrock AgentCore Code Interpreter sandbox, not on the participant's laptop. Each call starts a session and stops it before returning. |
+| Current date and folder | The `ContextInjector` plugin from `strands.vended_plugins` | It adds the date and the folder to each prompt, so the agent needs no tool call for them. |
+
+> Say: "Notice that the file tools and the date come from the SDK itself. The code interpreter is a ten-line tool we wrote, because we want the code to run in an isolated AgentCore sandbox, not on your laptop. When you evaluate your own agent, the tool names the agent sees are part of what you test: the dataset labels say `file_read`, so we name the tool `file_read`."
 
 **Each case runs on a fresh agent** (`make_tool_agent()`). An agent's `tool_metrics` add up across every call made to it, so a reused agent would report every tool from earlier cases as used again, and later cases would pass by accident. A "none" case passes only when the agent used no tool at all. Sections 12 and 13 use fresh agents for the same reason, and Section 12 also makes a new judge per case so one verdict cannot sway the next.
 
 The cell also passes `record_direct_tool_call=True`. That is the Strands default, and it only controls whether direct `agent.tool.X()` calls are written to the message history. It does not affect `tool_metrics`, and this section never calls a tool directly. If a participant asks, it is safe to leave out.
 
-**Fresh installs:** `strands-agents-tools` 0.9.0 removed `calculator`, `file_read`, `file_write`, `current_time` and `code_interpreter`, so `requirements.txt` pins `strands-agents-tools<0.9`. If someone sees `ImportError: ... was removed in v0.9.0` in cell 34, their environment has 0.9 installed: rerun `%pip install -r ../requirements.txt` and restart the kernel.
+**Old installs:** cell 34 needs strands-agents 1.63.0 or later. If someone sees `ImportError: cannot import name 'make_read' from 'strands.vended_tools'`, their kernel has an older SDK: rerun `%pip install -r ../requirements.txt` and restart the kernel.
 
-**Section 11 creates real files.** `hello.txt`, `core.txt`, `log.txt`, `status.txt` will appear in the notebook's working directory. Mention this so participants don't wonder where those came from.
+**Section 11 writes real files.** The `file_write` cases write `hello.txt`, `core.txt`, `log.txt` and `status.txt` in the notebook's folder. The repository already has copies with the same text, so participants may see them change in `git status` if the agent writes slightly different text (for example, without a final newline).
 
-**AgentCore dependency:** The `AgentCoreCodeInterpreter` requires AgentCore access. If participants don't have it, those 4 test cases (code_interpreter category) will fail. The accuracy percentage will be lower, but the rest of the evaluation still runs. The last cell of Section 13 calls `code_interpreter.cleanup_platform()` to stop the sessions the code interpreter started; if someone stops partway, their sessions end on the service's idle timeout (15 minutes by default).
+**AgentCore dependency:** The `code_interpreter` tool requires Amazon Bedrock AgentCore access in the same Region as the Bedrock models. If participants don't have it, the tool returns an access error, and the 4 code_interpreter cases may still count as correct tool selection (the agent called the right tool), but the answers will be wrong. The rest of the evaluation still runs. No cleanup step is needed: each call stops its own session, even when the code fails.
 
 #### Section 12: LLM-as-Judge (Cell 36)
 
@@ -303,7 +310,7 @@ Connect back to Module 02 notebook 03:
 
 **This section is slow.** It runs 20 agent calls plus 20 judge calls. That's 40 Bedrock invocations per participant. Consider demoing this live rather than having everyone run it.
 
-#### Section 13: Advanced Metrics Analysis (Cells 38-39)
+#### Section 13: Advanced Metrics Analysis (Cell 38)
 
 > Say: "Everything we've been extracting manually from response.metrics, this function pulls out in one call. `get_summary()` gives you cycles, duration, per-tool stats with success rates, token breakdown, and latency. In production, you'd pipe this into CloudWatch or your observability stack. The Strands SDK exposes this natively; you don't have to build the instrumentation yourself."
 
@@ -333,14 +340,14 @@ Walk through the output fields:
 ### Gotchas to Pre-empt
 
 - **DuckDuckGo rate limiting (Sections 7-10):** With 20 participants all running `web_search` concurrently, DDGS will throttle or block requests. Some agents will get "Search error" or "No search results found" and fall back to training data or admit failure. This is actually useful for showing how tool failures cascade, but warn participants so they don't think their setup is broken.
-- **XML tag parsing failures (Sections 7-10):** Nova Micro frequently fails to produce clean XML tags. It adds commas, writes words instead of numbers, or skips tags entirely. The `evaluate_city_guess` function throws a ValueError. Tell participants this is expected and that XML compliance is itself an evaluation signal.
+- **XML tag parsing failures (Sections 7-10):** Nova Micro frequently fails to produce clean XML tags. It adds commas, writes words instead of numbers, or skips tags entirely. The notebook counts these as failed answers (Section 7 prints `Outcome: failed`, and Section 10 counts them under `failed`) and keeps running. Tell participants this is a normal result and that XML compliance is itself an evaluation signal.
 - **Section 9 Bedrock API load:** Five model evaluations per participant, sequential. With a full room, stagger execution or demo this section live. Consider having participants run only 2-3 models instead of all 5 if capacity is tight.
 - **Section 10 random city selection:** No seed means different results per participant. Some will see great accuracy (they got easy cities), others will see terrible accuracy (they got cities with Wikipedia annotation quirks). Use the variance as a teaching moment about sample size.
-- **Section 11 file creation:** The `file_write` test cases create real files (`hello.txt`, `core.txt`, `log.txt`, `status.txt`) in the working directory. Not harmful, but participants will notice new files appearing.
-- **`BYPASS_TOOL_CONSENT` not set:** If someone skips cell 34's environment variable setup, `file_write` tool calls will hang indefinitely waiting for consent input that never arrives. The notebook handles this, but anyone running cells out of order will hit it.
+- **Section 11 file writes:** The `file_write` test cases write real files (`hello.txt`, `core.txt`, `log.txt`, `status.txt`) in the notebook's folder. Not harmful, but participants may notice them change.
+- **Section 12 output:** Section 12 saves its verdicts to `outputs/evaluation_results.json`, which git ignores. The `evaluation_results.json` in the module folder is an example from an earlier run, so participants can compare their verdicts with it.
 - **Budget exceeded (Sections 7-10):** A run that reaches its loop limit prints "Budget exceeded" with `limit_turns` or `limit_total_tokens`. This is expected now and then, more often for models that read many pages. It is not an error in the participant's setup. If it happens on every run, check that `strands-agents` is 1.42.0 or later and that the limits in Section 6 were not lowered.
 - **Old Strands install:** `limits` needs strands-agents 1.42.0 or later. Older versions accept the argument with only a deprecation warning and apply no cap, so a reused kernel with an old install can still hang. `requirements.txt` asks for 1.42.0 or later; restart the kernel after installing.
-- **AgentCoreCodeInterpreter access:** Section 11's code interpreter tests require AgentCore. If participants don't have access, those 4 test cases fail. The rest of the notebook still works. Mention this upfront so people don't spend time debugging access issues.
+- **AgentCore access:** Section 11's code interpreter tests require AgentCore. If participants don't have access, those 4 test cases fail. The rest of the notebook still works. Mention this upfront so people don't spend time debugging access issues.
 - **Section 12 is expensive:** 20 agent calls + 20 judge calls = 40 Bedrock invocations per participant. The agent calls run on Claude Sonnet 5, so token costs add up. Consider demoing this section live or having participants run a subset (first 5 cases).
 
 ---
@@ -355,7 +362,7 @@ Walk through the output fields:
 | Section 8 (Eval Tool) | **Conceptual bridge.** Explain the pattern: wrapping evaluation in a @tool so an agent can call it. Run the cell, but spend the time explaining *why*, not watching it execute. |
 | Section 9 (Multi-Model Comparison) | **Staggered or demo.** Heavy API load. Split the room in half, or run it live on the projector while participants read the code. Discuss the meta-agent pattern during execution. |
 | Section 10 (Multi-City) | **Staggered or demo.** Same API load concern. Have participants compare their random city selections with neighbors. Use variance to motivate larger sample sizes. |
-| Section 11 (Tool Selection) | **Run together, with setup check.** Verify everyone has `BYPASS_TOOL_CONSENT` set and `strands-agents-tools` below 0.9 before running. Demo the AgentCore code interpreter if some participants lack access. |
+| Section 11 (Tool Selection) | **Run together, with setup check.** Verify everyone has strands-agents 1.63.0 or later and AgentCore access before running. Demo the AgentCore code interpreter if some participants lack access. |
 | Section 12 (LLM-as-Judge) | **Demo only.** Too expensive for 20 simultaneous runs. Run on projector, discuss the binary verdict design, connect back to Module 02. |
 | Section 13 (Advanced Metrics) | **Everyone runs.** Quick, single Bedrock call. Walk through the output fields and discuss production observability. |
 
@@ -367,7 +374,7 @@ Walk through the output fields:
 |---|-------------|-----------------|
 | 1 | "Why do we use percent error instead of absolute error for city population?" | Absolute error doesn't normalize for city size. A 50K error on NYC is trivial (0.6%), but the same error on a city of 200K is catastrophic (25%). Percent error makes cross-city comparison meaningful. |
 | 2 | "The evaluator agent in Section 9 runs on Nova Micro, the cheapest model. Why not use Sonnet 5 for the orchestrator?" | The orchestrator's job is to call a tool repeatedly and compile results. It doesn't need reasoning power; it needs to follow instructions. Using the cheapest model for orchestration and reserving expensive models for the actual evaluation is a cost optimization pattern. |
-| 3 | "What happens to your evaluation pipeline when a model doesn't produce valid XML tags?" | The pipeline crashes with a ValueError. That crash is data: it tells you the model can't follow structured output instructions. In production, you'd catch the error and record it as a format compliance failure rather than skipping the test case. |
+| 3 | "What happens to your evaluation pipeline when a model doesn't produce valid XML tags?" | `evaluate_city_guess` raises a `ValueError`, and the notebook catches it and records the case as a failed answer. That failure is data: it tells you the model did not follow the structured output instructions. Record it as a format compliance failure rather than skipping the test case, as the notebook does. |
 | 4 | "Section 11 measures tool selection accuracy separately from answer accuracy. When would those diverge?" | A model can pick the right tool but pass wrong parameters (correct tool, wrong answer). Or it can skip the tool entirely and answer from training data (wrong tool, possibly correct answer). Measuring both dimensions independently reveals failure modes that a single accuracy metric hides. |
 | 5 | "Why binary pass/fail in the judge instead of a 1-5 quality score?" | Binary verdicts are reproducible: two runs of the same judge on the same response usually agree. Rating scales drift between runs, invite middle-value hedging (everything gets a 3), and are harder to act on. "Failed the Accuracy check" is a clear signal. "Got a 3 out of 5 on Accuracy" is not. |
 
@@ -386,4 +393,4 @@ Walk through the output fields:
 | "What does record_direct_tool_call=True do?" | It controls whether direct tool calls you make from code (`agent.tool.calculator(...)`) are written to the agent's message history. It is `True` by default. It does not change `tool_metrics`, so the tool selection accuracy in Section 11 does not depend on it. |
 | "What does 'Budget exceeded' mean?" | The agent reached one of its Strands `limits` (turns or total tokens) and stopped between turns before giving a final answer. The notebook counts these runs separately from wrong answers, so a run that ran out of budget is not scored as a model mistake. |
 | "How do I adapt the meta-agent pattern for my own evaluation?" | Replace `eval_model` with a tool that tests your specific agent on your specific task. The pattern stays the same: an outer agent receives a list of configurations to test, calls the evaluation tool for each one, handles failures, and compiles a comparison. The outer agent handles orchestration; the tool handles evaluation logic. |
-| "Section 11 creates files on disk. Is there a cleanup step?" | No. The notebook doesn't clean up `hello.txt`, `core.txt`, `log.txt`, or `status.txt`. They're small text files and harmless, but you can delete them manually after the session. In a production evaluation harness, you'd use a temp directory or container sandbox. |
+| "Section 11 creates files on disk. Is there a cleanup step?" | No. The notebook writes `hello.txt`, `core.txt`, `log.txt` and `status.txt` in its folder and leaves them there. The repository already has copies with the same text, so restore them with `git checkout -- hello.txt core.txt log.txt status.txt` in the module folder if they changed. In a production evaluation harness, you'd use a temp directory or container sandbox. |

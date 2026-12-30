@@ -60,8 +60,6 @@ JUDGE_MODEL_ID = HAIKU_MODEL_ID
 
 # On-Demand pricing (per 1M tokens) for the models compared in
 # 01-operational-metrics. Source: https://aws.amazon.com/bedrock/pricing/
-# Note: Claude Sonnet 5 standard rate is $3/$15 (an introductory rate of
-# $2/$10 applies through August 31, 2026).
 MODEL_PRICING = {
     NOVA_2_LITE_MODEL_ID: {"input": 0.33, "output": 2.75},
     NOVA_PRO_MODEL_ID: {"input": 0.80, "output": 3.20},

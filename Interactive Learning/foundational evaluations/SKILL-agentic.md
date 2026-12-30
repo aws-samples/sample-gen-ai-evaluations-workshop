@@ -10,7 +10,7 @@ Build metrics that measure agent performance across accuracy, tool selection, an
 ## Prerequisites
 - Completion of quality-metrics module (concepts: ground truth comparison, structured output parsing, error rate calculation)
 - Source notebook: `../../Foundational Evaluations/04-agentic-metrics/01-Agentic-Metrics.ipynb`
-- Data files: `data/raw_traces.json`, `data/labeled_traces.json`, `city_pop.csv`, `test_cases.json`
+- Data files: `data/raw_traces.json`, `data/labeled_traces.json`, `city_pop.csv`, `dataset.json`
 - AWS services: Amazon Bedrock (Nova Micro/Lite/Pro, Claude Haiku/Sonnet)
 
 ## Learning Objectives
@@ -159,7 +159,7 @@ def evaluate_multiple_cities(model_name, num_cities=3):
 
 ```python
 # Labeled test dataset — each case specifies expected tool
-# Source: test_cases.json + inline dataset from Cell 33
+# Source: inline dataset from Cell 33 (also saved as dataset.json)
 dataset = [
     {"id": 1, "input": "What is 234 + 876?", "expected_tool": "calculator"},
     {"id": 4, "input": "Read the contents of notes.txt", "expected_tool": "file_read"},
@@ -222,7 +222,7 @@ Choose **Path A** (existing traces) or **Path B** (generate fresh). Define 3 met
 
 **Path A — Existing Traces:** Use `data/raw_traces.json` and `data/labeled_traces.json` to define metrics that evaluate the multi-turn agent conversations. Traces contain tool calls, errors, and recovery patterns.
 
-**Path B — Generate Fresh:** Build a Strands agent (using the scaffold from Cells 10-16), run it against `test_cases.json`, capture traces, then evaluate.
+**Path B — Generate Fresh:** Build a Strands agent (using the scaffold from Cells 10-16), run it against `dataset.json`, capture traces, then evaluate.
 
 **Assessment criteria (weighted):**
 
@@ -239,7 +239,7 @@ Choose **Path A** (existing traces) or **Path B** (generate fresh). Define 3 met
 - `data/raw_traces.json` — multi-turn agent conversations with tool calls and errors
 - `data/labeled_traces.json` — same traces with quality labels
 - `city_pop.csv` — ground truth for accuracy comparison
-- `test_cases.json` — labeled queries with expected tools/outputs
+- `dataset.json` — labeled queries with expected tools/outputs
 - Cell 8: `evaluate_city_guess` — reference implementation for structured evaluation
 - Cells 10-16: Agent scaffold with multi-model orchestration
 - Cells 33-34: Tool selection framework with labeled dataset

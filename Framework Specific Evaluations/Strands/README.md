@@ -55,7 +55,7 @@ Open [01 Strands Evals.ipynb](01%20Strands%20Evals.ipynb), which demonstrates:
 ## Prerequisites
 
 ```bash
-python -m pip install strands-agents strands-agents-tools "strands-agents-evals>=1.4,<2"
+python -m pip install strands-agents "strands-agents-evals>=1.4,<2"
 python -m pip install ddgs pandas nest-asyncio beautifulsoup4 requests typing-extensions
 ```
 

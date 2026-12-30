@@ -25,6 +25,7 @@
 
 # Generated notebook outputs
 **/email_responses.json
+**/04-agentic-metrics/outputs/
 
 **/cities_evaluation_results.json
 **/cities_evaluation_summary.csv

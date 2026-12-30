@@ -10,7 +10,7 @@ Evaluate agents, not just models. This module uses the Strands Agents Evals SDK 
 ## Prerequisites
 
 - Python 3.10+
-- `strands-agents`, `strands-agents-tools`, `strands-agents-evals` installed
+- `strands-agents` and `strands-agents-evals` installed
 - Amazon Bedrock access (Claude Haiku or similar)
 - Familiarity with Strands Agent creation (Module 03)
 

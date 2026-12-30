@@ -83,9 +83,12 @@ patterns, apply these corrections:
   the first block that has a `"text"` key, and set `maxTokens` high enough for the model to
   finish reasoning (several thousand for reasoning models). Treat a response with no text block
   as a judge **error**, never as a pass or a fail.
-- **`strands-agents-tools`:** v0.9.0 removed `calculator`, `file_read`, `file_write`,
-  `current_time`, and the code interpreter tool. Check the installed version before you import
-  them.
+- **Strands tools:** import ready-made tools from `strands.vended_tools` (strands-agents 1.63.0
+  or later), for example `make_read`, `make_write` and `handoff_to_user`. The separate
+  `strands-agents-tools` package is retired, and its v0.9.0 raises `ImportError` for every tool.
+  The vended tools are not drop-in replacements: `read` and `write` take absolute paths, and
+  `handoff_to_user` pauses the agent with `stop_reason == "interrupt"`, after which the agent
+  accepts only an interrupt response.
 - **`strands-agents-evals`:** `Experiment.run_evaluations()` returns one `EvaluationReport` in
   1.x, not a list. `run_display()` is interactive and waits for input; use `display()` in
   scripts.
