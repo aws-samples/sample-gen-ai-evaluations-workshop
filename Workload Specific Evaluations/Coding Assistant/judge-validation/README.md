@@ -5,7 +5,8 @@ reference finding. Every credited finding depends on that answer. This folder ch
 
 It answers three questions:
 
-- **Is the judge right?** Accuracy, precision, and recall against pairs of findings that a person labeled.
+- **Is the judge right?** The true positive rate (TPR, also called recall), the true negative rate (TNR), accuracy,
+  and precision against pairs of findings that a person labeled.
 - **Does it change its mind?** The flip rate: the share of pairs where the answer changes between repeated runs.
 - **Do two judges agree?** Cohen's kappa between the majority answers of two runs, for example two models.
 
@@ -33,13 +34,18 @@ step2-run-evals/.venv/bin/python judge-validation/validate_judge.py run --judge 
 
 `JUDGE_MODEL_ID` replaces the model, as it does in the grader. Each run asks the judge about every pair, and the
 judge asks the model `votes` times (3 by default). With 30 pairs, 5 runs, and 3 votes, that is 450 model calls.
-Dollar cost has not been measured.
+A 3-run check with the default judge (30 pairs, 270 calls) used about 51,000 input and 24,000 output tokens
+on Bedrock, by its CloudWatch metrics.
 
-**3. Compare two judges.** Run step 2 once per model, then:
+**3. Compare two judges.** Run step 2 above once per `JUDGE_MODEL_ID`, each with its own `--out` file, then:
 
 ```bash
 python3 judge-validation/validate_judge.py compare live-haiku.json live-other.json
 ```
+
+`compare` lists the pairs where the two majorities differ, under the keys `first` and `second`. Choose a judge by
+its TPR and TNR against the labels, not by how much it agrees with another judge: two judges can agree and both
+be wrong. Use `compare` to see where two judges differ.
 
 ## Read the result
 
@@ -48,8 +54,9 @@ For a live run, the report prints the model, the number of model calls, the spli
 
 | What you see | What it means |
 |---|---|
-| Low **precision** | The judge credits findings that do not match. The grader over-credits agents. |
-| Low **recall** | The judge withholds credit for findings that do match. The grader under-credits agents. |
+| Low **TPR** (recall) | The judge withholds credit for findings that do match. The grader under-credits agents. |
+| Low **TNR** | The judge credits findings that do not match. The grader over-credits agents. |
+| Low **precision** | Of the matches the judge credits, many are wrong. Unlike TPR and TNR, precision and accuracy move when the share of matching pairs changes, so they shift as pairs are added even if the judge does not. |
 | High **flip rate** | The same question gets different answers. Scores move between runs without any change in the agent. |
 | **Wrong on every run** | A stable error. More votes will not fix it. Look at the pair. |
 | `split-vote rate` (live only) | Share of judge decisions where the 3 votes disagreed. The majority hides these. |
@@ -75,6 +82,14 @@ statements are hand-written.
 **Limits.** One author labeled the pairs in one pass, and nobody has reviewed them. Treat the labels as a draft
 until a second person agrees. The pairs come from one task, so the numbers say little about other repositories.
 At 30 pairs, one answer moves accuracy by about three points, so ignore differences of a few points.
+
+**Use these pairs as a development set.** They are for choosing or changing the judge: its model, its prompt,
+its number of votes. Once you have made such a choice by looking at these pairs, their numbers are no longer an
+unbiased measure of the judge. A final number needs a separate held-out test set that no prompt or model choice
+has seen. A judge needs 100 to 200 labeled pairs in total, with enough matching and non-matching pairs in each of
+the development and test sets to report both TPR and TNR (about 30 to 50 of each). Treat these 30 pairs as a
+starter set. Pairs taken from real agent runs are more representative than hand-written ones: the grader records
+each judge decision in `judge.json`, and the agent statements are in `findings.json`.
 
 ## Add pairs
 
