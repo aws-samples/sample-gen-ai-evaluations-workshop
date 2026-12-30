@@ -158,4 +158,6 @@ def display_metrics(result):
     # Cycle duration tracking
 ```
 
+## For trainers
 
+Delivery notes for running this module in a workshop: [trainer-notes-04-agentic-metrics.md](trainer-notes-04-agentic-metrics.md).

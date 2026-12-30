@@ -70,3 +70,7 @@ By completing this module, you will:
 - Know when to use programmatic vs. judge-based evaluation approaches
 - Be able to calibrate and validate LLM judges against human-labeled ground truth
 - Build reusable evaluation frameworks that can be adapted to your specific use cases
+
+## For trainers
+
+Delivery notes for running this module in a workshop: [trainer-notes-02-quality-metrics.md](trainer-notes-02-quality-metrics.md).

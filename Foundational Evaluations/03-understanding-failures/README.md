@@ -84,3 +84,7 @@ By completing this module, you will:
 - Understand how to prioritize problems by frequency and severity so you focus on what matters most
 - See that many failures can be fixed with a simple prompt change — before building any evaluation infrastructure
 - Know how to turn a discovered problem into a binary pass/fail evaluator prompt, connecting your findings to the evaluation techniques in Module 02
+
+## For trainers
+
+Delivery notes for running this module in a workshop: [trainer-notes-03-understanding-failures.md](trainer-notes-03-understanding-failures.md).

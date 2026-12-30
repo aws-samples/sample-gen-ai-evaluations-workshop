@@ -51,7 +51,7 @@ flowchart LR
 flowchart LR
     subgraph Phase1["Ground Truth + Core Eval"]
         direction LR
-        S1["Load city_pop.csv\n(347 cities)"] --> S2["evaluate_city_guess\n(XML parse + % error)"]
+        S1["Load city_pop.csv\n(346 cities)"] --> S2["evaluate_city_guess\n(XML parse + % error)"]
     end
 
     subgraph Phase2["Agent Building"]
@@ -106,7 +106,7 @@ flowchart LR
 flowchart LR
     subgraph DataLayer["Data Layer"]
         direction LR
-        CSV["city_pop.csv\n347 cities"] ~~~ DS["dataset.json\n20 tool test cases"]
+        CSV["city_pop.csv\n346 cities"] ~~~ DS["dataset.json\n20 tool test cases"]
     end
 
     subgraph AgentLayer["Agent Under Test"]
@@ -116,7 +116,7 @@ flowchart LR
 
     subgraph EvalLayer["Evaluation Layer"]
         direction LR
-        ECG["evaluate_city_guess\n(% error + metrics)"] ~~~ TSA["Tool selection\naccuracy checker"] ~~~ JUDGE["LLM-as-Judge\n(Claude Sonnet 5)"]
+        ECG["evaluate_city_guess\n(% error + metrics)"] ~~~ TSA["Tool selection\naccuracy checker"] ~~~ JUDGE["LLM-as-Judge\n(JUDGE_MODEL_ID,\nClaude Haiku 4.5)"]
     end
 
     subgraph MetaLayer["Meta-Agent Orchestration"]
@@ -144,7 +144,7 @@ flowchart LR
 
 ### Say Before They Run
 
-> "This notebook is the longest in the workshop and it hits Bedrock hard. Sections 1 through 8 are safe for everyone to run at once. Sections 9 and 10 fire off multiple model calls in parallel, so we'll stagger those. I'll call out when to pause. One more thing: Section 11 creates actual files on your disk and needs AgentCore access for the code interpreter. If that's not set up, don't worry, we'll demo that section live."
+> "This notebook is the longest in the workshop and it hits Bedrock hard. Sections 1 through 8 are safe for everyone to run at once. Sections 9 and 10 make many model calls one after another, and with the whole room running them at once that adds up, so we'll stagger those. I'll call out when to pause. One more thing: Section 11 creates actual files on your disk and needs AgentCore access for the code interpreter. If that's not set up, don't worry, we'll demo that section live."
 
 ### Section-by-Section Delivery
 
@@ -152,7 +152,7 @@ flowchart LR
 
 Run these quickly. The interesting teaching moment is the dataset itself.
 
-> Say: "347 US cities with population and land area. This is our answer key. Every number the agent produces gets compared against this CSV. Notice the data cleaning step: Wikipedia puts commas in numbers and bracket annotations on city names. If you skip the cleaning, your percent-error math breaks silently. This is a real-world pattern: ground truth data always needs scrubbing."
+> Say: "346 US cities with population and land area. This is our answer key. Every number the agent produces gets compared against this CSV. Notice the data cleaning step: Wikipedia puts commas in numbers and bracket annotations on city names. If you skip the cleaning, your percent-error math breaks silently. This is a real-world pattern: ground truth data always needs scrubbing."
 
 #### Section 4: Core Evaluation Function (Cell 8)
 
@@ -190,9 +190,11 @@ Quick pass. The key insight is that timeout tuning is an evaluation design choic
 
 #### Section 7: Single Agent Baseline (Cells 14-17)
 
-This is the first live execution. **Expect it to fail** in the notebook output. The saved output shows the web search tool erroring out, Nova Micro returning `<pop>N/A</pop>`, and the evaluation function throwing a ValueError.
+This is the first live execution. **Expect failures some of the time.** The notebooks ship without saved outputs, so what participants see depends on the run. A common failure: the web search tool returns an error or no results, Nova Micro answers `<pop>N/A</pop>`, and the evaluation function raises a `ValueError`.
 
-> Say: "Look at what just happened. Nova Micro couldn't use the web search tool successfully, so it admitted it couldn't find the data and put N/A in the XML tags. Our evaluation function crashed because it got N/A instead of a number. This is actually a *good* outcome for evaluation design: you've just learned two things. First, Nova Micro can't reliably drive web search tools. Second, your evaluation function needs better error handling for non-numeric XML content. Both are real findings."
+> Say (if it failed): "Look at what just happened, and read the trace before you blame the model. If the web search tool returned an error, the tool failed, not Nova Micro. The model then said it couldn't find the data and put N/A in the XML tags, and our evaluation function raised an error because it got N/A instead of a number. Record those as two separate findings: a tool failure, and an evaluation function that needs better handling for non-numeric XML content. One run doesn't tell you how reliable Nova Micro is with web search. You need more runs for that, which is where Section 10 goes."
+
+**Loop limits.** Every agent call has Strands `limits` (set in Section 6: 6 turns and 15,000 tokens for one city question). If an agent reaches a limit, it stops between turns with `stop_reason` `limit_turns` or `limit_total_tokens`, and the notebook prints "Budget exceeded" instead of a score. Point out that this is a third kind of outcome: not a right answer and not a wrong one. Counting it separately keeps cost problems from showing up as accuracy problems.
 
 **The callback handler** (cell 15) is worth a quick explanation. It shows streaming text plus tool calls as they happen. Participants find this useful for understanding what the agent is doing.
 
@@ -241,7 +243,9 @@ flowchart LR
 
 **Gotcha for the classroom:** This section fires 5+ Bedrock API calls in sequence. With 20 participants running simultaneously, that's 100+ concurrent calls. **Stagger execution.** Have half the room run while the other half watches, then swap. Or pre-run and show the output.
 
-> Say: "Notice the evaluator prompt asks for retry logic: 'If a model fails to evaluate, retry up to 3 times.' The agent is implementing its own retry strategy. This is more flexible than hardcoding retries in the evaluation function, because the agent can adapt: it might try a different city, rephrase the prompt, or skip a model that keeps failing. Agentic evaluation orchestration gives you adaptability that a for-loop doesn't."
+> Say: "Notice the evaluator prompt asks for retry logic: 'If a model fails to evaluate, retry up to 3 times.' The agent is implementing its own retry strategy, and the prompt tells it not to retry a run that came back as budget exceeded. That is convenient for a demo, but be careful with it in a real comparison: an LLM orchestrator decides when to retry and writes the comparison table itself. If you want numbers you can compare across runs, keep the test inputs fixed and compute the table in code. The orchestrator is a good way to show the pattern, not a replacement for a fixed eval set."
+
+**Orchestrator limits.** The orchestrator has its own limits (25 turns, 100,000 tokens). Those count only the orchestrator's own model calls: each `eval_model` call runs a separate inner agent under its own limits, so the outer number is not a cap on the total cost of the section.
 
 #### Section 10: Multi-City Evaluation (Cells 23-31)
 
@@ -249,9 +253,9 @@ Two new pieces: the `calculate` tool and multi-city random sampling.
 
 > Say: "We've been testing one city per model. That's a sample size of one. You wouldn't ship a model comparison based on a single test case. This section samples 3 cities randomly per model and averages the errors. It also adds a calculator tool so the agent can do arithmetic without hallucinating math."
 
-**Point out the `eval()` concern:** The calculator tool uses Python's `eval()` with a character whitelist. This is a teaching moment.
+**Point out the `eval()` concern:** The calculator tool uses Python's `eval()` with a character allowlist. This is a teaching moment.
 
-> Say: "Yes, this uses eval(). In production, never do this. The character whitelist mitigates injection but doesn't eliminate it. For a workshop notebook it's fine. In production, use a proper expression parser or a sandboxed code interpreter like the one in Section 11."
+> Say: "Yes, this uses eval(). In production, never do this. The character allowlist mitigates injection but doesn't eliminate it. For a workshop notebook it's fine. In production, use a proper expression parser or a sandboxed code interpreter like the one in Section 11."
 
 **Random sampling without a seed:** Results will differ between participants. Frame this as a feature, not a bug.
 
@@ -273,12 +277,13 @@ The 20-case dataset spans 5 categories:
 | Code execution | 4 | code_interpreter |
 | General knowledge | 2 | none |
 
-**Two critical env/config requirements:**
+**A critical env requirement:** `BYPASS_TOOL_CONSENT=true` must be set or `file_write` calls hang waiting for user confirmation that never comes. The notebook sets this via `os.environ`.
 
-1. `BYPASS_TOOL_CONSENT=true` must be set or `file_write` calls hang waiting for user confirmation that never comes. The notebook sets this via `os.environ`.
-2. `record_direct_tool_call=True` on the Agent constructor. Without it, `metrics.tool_metrics` is empty and the accuracy calculation breaks silently (0% accuracy for everything).
+> Say: "This flag is the kind of thing that costs you an hour of debugging if you miss it. The notebook sets it explicitly, but if you're building your own evaluation harness, put it in your checklist."
 
-> Say: "These two flags are the kind of thing that costs you an hour of debugging if you miss them. The notebook sets them explicitly, but if you're building your own evaluation harness, put them in your checklist."
+The cell also passes `record_direct_tool_call=True`. That is the Strands default, and it only controls whether direct `agent.tool.X()` calls are written to the message history. It does not affect `tool_metrics`, and this section never calls a tool directly. If a participant asks, it is safe to leave out.
+
+**Fresh installs:** `strands-agents-tools` 0.9.0 removed `calculator`, `file_read`, `file_write`, `current_time` and `code_interpreter`, so `requirements.txt` pins `strands-agents-tools<0.9`. If someone sees `ImportError: ... was removed in v0.9.0` in cell 34, their environment has 0.9 installed: rerun `%pip install -r ../requirements.txt` and restart the kernel.
 
 **Section 11 creates real files.** `hello.txt`, `core.txt`, `log.txt`, `status.txt` will appear in the notebook's working directory. Mention this so participants don't wonder where those came from.
 
@@ -286,7 +291,9 @@ The 20-case dataset spans 5 categories:
 
 #### Section 12: LLM-as-Judge (Cell 36)
 
-> Say: "We've come full circle. Module 02 taught you how to build an LLM-as-Judge. Module 03 taught you to write binary questions instead of rating scales. Now we're deploying that pattern here with four binary checks: Accuracy, Relevance, Completeness, Tool Usage. The judge is Claude Sonnet 5 evaluating the weaker model's responses. The overall verdict passes only if all four checks pass. This is deliberately strict."
+> Say: "We've come full circle. Module 02 taught you how to build an LLM-as-Judge. Module 03 taught you to write binary questions instead of rating scales. Now we're deploying that pattern here with four binary checks: Accuracy, Relevance, Completeness, Tool Usage. The judge model is `JUDGE_MODEL_ID` from `model_config.py` (Claude Haiku 4.5 by default), grading the answers of the agent from Section 11, which runs on `DEFAULT_MODEL_ID` (Claude Sonnet 5). The overall verdict passes only if all four checks pass. This is deliberately strict."
+
+Be clear about what this judge is not: it has not been validated against human labels. Module 02 notebook 03 shows how to do that, and until you have, its verdicts are another model's opinion. A bigger judge model is not automatically a better one; agreement with human labels is what tells you whether to trust it.
 
 Connect back to Module 02 notebook 03:
 
@@ -318,7 +325,7 @@ Walk through the output fields:
 | **Meta-agent pattern** | An agent that orchestrates other agents via tool calls. The evaluator agent doesn't know anything about cities; its only tool is `eval_model`. This separation of concerns means you can swap evaluation targets without touching the orchestrator. |
 | **Tool selection accuracy** | Measures whether the agent chose the right tool, independent of answer quality. An agent can pick the right tool and still get a wrong answer (bad parameters), or pick the wrong tool and stumble into a correct answer (general knowledge). Both dimensions matter. |
 | **Strands SDK observability** | `response.metrics` gives you `accumulated_usage`, `cycle_durations`, `tool_metrics`, and `get_summary()` out of the box. No custom instrumentation needed. This is the difference between Strands and rolling your own agent loop: the eval surface area comes for free. |
-| **Binary LLM-as-Judge** | Four independent pass/fail checks (Accuracy, Relevance, Completeness, Tool Usage) instead of a single 1-5 score. Granular enough to diagnose *what* failed, but simple enough that judges stay consistent across runs. Overall verdict is AND logic: one failure means overall fail. |
+| **Binary LLM-as-Judge** | Four independent pass/fail checks (Accuracy, Relevance, Completeness, Tool Usage) instead of a single 1-5 score. Granular enough to diagnose *what* failed. Overall verdict is AND logic: one failure means overall fail. One judge prompt that checks four criteria at once is a shortcut: Module 03 recommends one binary question per failure mode, because a multi-criteria judge is more likely to give inconsistent verdicts. Validate it before you rely on it. |
 | **Botocore config as eval design** | Strict timeouts and zero retries during evaluation are deliberate. You want to observe the real failure mode, not mask it behind retry logic. Production config should be more lenient; evaluation config should be more honest. |
 
 ### Gotchas to Pre-empt
@@ -329,9 +336,10 @@ Walk through the output fields:
 - **Section 10 random city selection:** No seed means different results per participant. Some will see great accuracy (they got easy cities), others will see terrible accuracy (they got cities with Wikipedia annotation quirks). Use the variance as a teaching moment about sample size.
 - **Section 11 file creation:** The `file_write` test cases create real files (`hello.txt`, `core.txt`, `log.txt`, `status.txt`) in the working directory. Not harmful, but participants will notice new files appearing.
 - **`BYPASS_TOOL_CONSENT` not set:** If someone skips cell 34's environment variable setup, `file_write` tool calls will hang indefinitely waiting for consent input that never arrives. The notebook handles this, but anyone running cells out of order will hit it.
-- **`record_direct_tool_call` omitted:** Without `record_direct_tool_call=True` on the Agent constructor, `tool_metrics` is an empty dict. The tool selection accuracy check silently reports 0% for everything. This is a subtle bug that looks like a model failure but is actually a config issue.
+- **Budget exceeded (Sections 7-10):** A run that reaches its loop limit prints "Budget exceeded" with `limit_turns` or `limit_total_tokens`. This is expected now and then, more often for models that read many pages. It is not an error in the participant's setup. If it happens on every run, check that `strands-agents` is 1.42.0 or later and that the limits in Section 6 were not lowered.
+- **Old Strands install:** `limits` needs strands-agents 1.42.0 or later. Older versions accept the argument with only a deprecation warning and apply no cap, so a reused kernel with an old install can still hang. `requirements.txt` asks for 1.42.0 or later; restart the kernel after installing.
 - **AgentCoreCodeInterpreter access:** Section 11's code interpreter tests require AgentCore. If participants don't have access, those 4 test cases fail. The rest of the notebook still works. Mention this upfront so people don't spend time debugging access issues.
-- **Section 12 is expensive:** 20 agent calls + 20 judge calls = 40 Bedrock invocations per participant. With Claude Sonnet 5 as the judge, token costs add up. Consider demoing this section live or having participants run a subset (first 5 cases).
+- **Section 12 is expensive:** 20 agent calls + 20 judge calls = 40 Bedrock invocations per participant. The agent calls run on Claude Sonnet 5, so token costs add up. Consider demoing this section live or having participants run a subset (first 5 cases).
 
 ---
 
@@ -345,7 +353,7 @@ Walk through the output fields:
 | Section 8 (Eval Tool) | **Conceptual bridge.** Explain the pattern: wrapping evaluation in a @tool so an agent can call it. Run the cell, but spend the time explaining *why*, not watching it execute. |
 | Section 9 (Multi-Model Comparison) | **Staggered or demo.** Heavy API load. Split the room in half, or run it live on the projector while participants read the code. Discuss the meta-agent pattern during execution. |
 | Section 10 (Multi-City) | **Staggered or demo.** Same API load concern. Have participants compare their random city selections with neighbors. Use variance to motivate larger sample sizes. |
-| Section 11 (Tool Selection) | **Run together, with setup check.** Verify everyone has `BYPASS_TOOL_CONSENT` set and `record_direct_tool_call=True` before running. Demo the AgentCore code interpreter if some participants lack access. |
+| Section 11 (Tool Selection) | **Run together, with setup check.** Verify everyone has `BYPASS_TOOL_CONSENT` set and `strands-agents-tools` below 0.9 before running. Demo the AgentCore code interpreter if some participants lack access. |
 | Section 12 (LLM-as-Judge) | **Demo only.** Too expensive for 20 simultaneous runs. Run on projector, discuss the binary verdict design, connect back to Module 02. |
 | Section 13 (Advanced Metrics) | **Everyone runs.** Quick, single Bedrock call. Walk through the output fields and discuss production observability. |
 
@@ -368,11 +376,12 @@ Walk through the output fields:
 | Question | Answer |
 |----------|--------|
 | "Why does web_search use subprocess instead of importing DDGS directly?" | Isolation. If the DuckDuckGo library hangs, crashes, or leaks memory, the subprocess dies without taking down the agent process. The tradeoff is opaque error messages. In production you'd use a proper sandboxed tool runtime (like AgentCore Gateway), but subprocess is a lightweight version of the same principle. |
-| "The saved notebook output shows the baseline failing. Is the notebook broken?" | No, that's the point. Nova Micro with web search is deliberately unreliable. The failure demonstrates why you need evaluation in the first place: you can't know a model is unreliable until you test it systematically. |
+| "My baseline run failed. Is the notebook broken?" | Probably not. Nova Micro is the deliberately weak model in this module, and web search can fail on its own (rate limits, timeouts). Look at the trace to see which one it was. The failure demonstrates why you need evaluation in the first place: you can't know how reliable a model is until you test it systematically, over more than one run. |
 | "Can I use a different ground truth dataset?" | Yes, and you should for your own use cases. The pattern is what matters: a CSV with known-correct values, a prompt that demands structured output, and an evaluation function that computes error against the ground truth. Swap city populations for product prices, API response times, or any domain where you have a verifiable answer. |
 | "What's the cost of running this entire notebook?" | The heaviest sections are 9, 10, and 12. Section 9 runs 5 model evaluations (each with web search tool calls). Section 10 runs 2 models x 3 cities. Section 12 runs 40 Bedrock calls (20 agent + 20 judge). For a single participant, expect a few dollars in Bedrock charges total. With 20 participants running everything, that scales linearly. |
 | "Why not just use accuracy and skip all the operational metrics?" | Because in production, a model that's 98% accurate but costs 10x more tokens and takes 3x longer than a 95% accurate alternative is the wrong choice. Operational metrics (tokens, latency, tool calls) drive cost and user experience. Accuracy is necessary but not sufficient. |
-| "The calculator tool uses eval(). Isn't that dangerous?" | Yes. The character whitelist mitigates the worst injection vectors, but eval() is fundamentally unsafe. This is a workshop shortcut. In production, use a sandboxed expression evaluator or the AgentCore code interpreter shown in Section 11. The notebook actually demonstrates both approaches so you can see the difference. |
-| "Why does record_direct_tool_call need to be True? What does it actually do?" | By default, Strands only records metrics for tool calls that go through the full agent reasoning loop. `record_direct_tool_call=True` also captures tools that the agent invokes directly (without a reasoning step). Without it, `tool_metrics` is empty and your tool selection accuracy reads as 0% for every category. |
+| "The calculator tool uses eval(). Isn't that dangerous?" | Yes. The character allowlist mitigates the worst injection vectors, but eval() is fundamentally unsafe. This is a workshop shortcut. In production, use a sandboxed expression evaluator or the AgentCore code interpreter shown in Section 11. The notebook actually demonstrates both approaches so you can see the difference. |
+| "What does record_direct_tool_call=True do?" | It controls whether direct tool calls you make from code (`agent.tool.calculator(...)`) are written to the agent's message history. It is `True` by default. It does not change `tool_metrics`, so the tool selection accuracy in Section 11 does not depend on it. |
+| "What does 'Budget exceeded' mean?" | The agent reached one of its Strands `limits` (turns or total tokens) and stopped between turns before giving a final answer. The notebook counts these runs separately from wrong answers, so a run that ran out of budget is not scored as a model mistake. |
 | "How do I adapt the meta-agent pattern for my own evaluation?" | Replace `eval_model` with a tool that tests your specific agent on your specific task. The pattern stays the same: an outer agent receives a list of configurations to test, calls the evaluation tool for each one, handles failures, and compiles a comparison. The outer agent handles orchestration; the tool handles evaluation logic. |
 | "Section 11 creates files on disk. Is there a cleanup step?" | No. The notebook doesn't clean up `hello.txt`, `core.txt`, `log.txt`, or `status.txt`. They're small text files and harmless, but you can delete them manually after the session. In a production evaluation harness, you'd use a temp directory or container sandbox. |

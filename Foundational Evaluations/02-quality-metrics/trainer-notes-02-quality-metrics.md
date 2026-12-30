@@ -5,7 +5,7 @@
 | Item | Detail |
 |------|--------|
 | **Notebooks** | `01_LLM_as_Judge_analysis.ipynb` (build a judge), `03_Evaluating_your_Judge.ipynb` (calibrate the judge) |
-| **Prerequisites** | Bedrock access (Claude Sonnet 5), Python 3.10+, `city_pop.csv` and `judge_benchmark.jsonl` in the working directory |
+| **Prerequisites** | Bedrock access to Claude Sonnet 5 (`DEFAULT_MODEL_ID`, the model under test) and Claude Haiku 4.5 (`JUDGE_MODEL_ID`, the judge), Python 3.10+, `city_pop.csv` and `judge_benchmark.jsonl` in the working directory |
 | **Key Takeaway** | An LLM judge you haven't calibrated against human labels is just another model guessing. Build the judge first, then prove it works before trusting it at scale. |
 
 ---
@@ -149,12 +149,12 @@ flowchart LR
 
     subgraph Calibrate["Calibrate"]
         direction LR
-        E["Run v1 on dev\n94.4% accuracy"] --> F["Analyze\ndisagreements"] --> G["Write v2 prompt\n100% dev accuracy"]
+        E["Run v1 on dev\n(one run: 94.4%)"] --> F["Analyze\ndisagreements"] --> G["Write v2 prompt\n(one run: 100% dev)"]
     end
 
     subgraph Validate["Validate"]
         direction LR
-        H["Run v2 on test\n92.3% accuracy"] --> I["Repeatability:\n5x3 = 100%"] --> J["Bias checks:\n0/3 flips"]
+        H["Run v2 on test\n(one run: 92.3%)"] --> I["Repeatability:\n5x3 = 100%"] --> J["Bias checks:\n0/3 flips"]
     end
 
     Build --> Split --> Calibrate --> Validate
@@ -173,9 +173,11 @@ flowchart LR
     linkStyle default stroke:#4A5568,stroke-width:2px
 ```
 
+**About the numbers in these notes.** The accuracies quoted in this section (94.4%, 100%, 92.3%, the TPR/TNR values and the Fort Worth and Memphis examples) come from one past run, made before the default judge changed to Claude Haiku 4.5 (`JUDGE_MODEL_ID` in `model_config.py`). Present them as an example of what a run can look like, not as expected results. Your run, and each participant's, will give different numbers and may surface different disagreements. The teaching points hold either way: dev accuracy is inflated by tuning, the test set is the honest number, and every disagreement is worth reading.
+
 ### Say Before They Run
 
-> "This notebook does NOT use utils.py. It's fully self-contained, builds its own Bedrock client, and defines its own judge prompt from scratch. That's deliberate: we're building a judge the right way, from first principles. You'll make about 80 Bedrock calls total across all cells, so it's heavier than notebook 01. The most important cell is the one that shows disagreements between the judge and human labels. When you see Fort Worth, stop and read the reasoning carefully. That single example drives the entire v2 rewrite. If you skip past it, the rest of the notebook loses its thread."
+> "This notebook does NOT use utils.py. It's fully self-contained, builds its own Bedrock client, and defines its own judge prompt from scratch. That's deliberate: we're building a judge the right way, from first principles. You'll make about 80 Bedrock calls total across all cells, so it's heavier than notebook 01. The most important cell is the one that shows disagreements between the judge and human labels. When you see the first disagreement (in one past run it was Fort Worth), stop and read the reasoning carefully. In that run, that single example drove the entire v2 rewrite. If you skip past it, the rest of the notebook loses its thread."
 
 ### Key Concepts to Explain
 
@@ -205,7 +207,7 @@ flowchart LR
 | Notebook | Delivery Mode |
 |----------|---------------|
 | **01: LLM-as-Judge Analysis** | **Guided walkthrough with pauses.** Run Sections 1-2 (setup) quickly. Pause before the programmatic test results and ask: "What pass rate do you expect without context?" Let them guess, then run. At the RAG transition, explain WHY models struggle with numbers (conflicting training data, tokenization). Run the judge section live. For the scale simulation, run the cells but spend the time on chart interpretation, not execution. Ask: "Which question type would you fix first, and why?" |
-| **03: Evaluating Your Judge** | **Interactive with structured stops.** Run setup and philosophy sections to set context. At the dev set results, stop and project the confusion matrix. Ask: "Is 94.4% good enough to ship?" Then reveal the Fort Worth disagreement and let the room discuss. After the v2 rewrite, have participants compare the two prompts side by side; ask them to identify exactly what changed. Run the test set as a reveal moment. The repeatability and bias sections are quick confirmations; don't linger unless results are surprising. Close with the scorecard and connect forward to Module 03 (understanding failures). |
+| **03: Evaluating Your Judge** | **Interactive with structured stops.** Run setup and philosophy sections to set context. At the dev set results, stop and project the confusion matrix. Ask: "Is this dev accuracy good enough to ship?" Then reveal the disagreements (Fort Worth, in one past run) and let the room discuss. After the v2 rewrite, have participants compare the two prompts side by side; ask them to identify exactly what changed. Run the test set as a reveal moment. The repeatability and bias sections are quick confirmations; don't linger unless results are surprising. Close with the scorecard and connect forward to Module 03 (understanding failures). |
 
 ---
 
@@ -218,7 +220,7 @@ flowchart LR
 | 3 | "Why binary pass/fail instead of a 1-5 scale?" | Scales introduce implicit variation. One person's 3 is another's 4. When you aggregate scores, you can't tell if a drop from 3.8 to 3.5 means more failures or just calibration drift. Binary verdicts give you a clean count: X% pass, Y% fail. You can inspect every fail. |
 | 4 | "What changed between the v1 and v2 judge prompt?" | v1 said "approximate values are acceptable." v2 added explicit edge cases: "'approximately 2.4 million' for 2,390,125 is PASS" but "'920,000' for 918,915 is FAIL." The distinction is between a descriptive approximation and a specific wrong number. |
 | 5 | "Why split the benchmark by question instead of by row?" | Same question can appear with different failure modes. If the question appears in both few-shot and test, the judge can pattern-match from context rather than evaluate independently. Splitting by question prevents data leakage. |
-| 6 | "The test set accuracy dropped from 100% (dev) to 92.3%. Is the judge broken?" | No, that's expected. Dev set accuracy is inflated because you tuned the prompt against it. Test set accuracy is the honest number. 92.3% with 100% TPR means the judge catches every real pass. The 86% TNR means it misses some real fails (like the Memphis completeness issue). If those numbers are unacceptable, collect more labeled data and iterate, but never re-tune on the test set. |
+| 6 | "In one past run, test set accuracy dropped from 100% (dev) to 92.3%. Is the judge broken?" | No, that's expected. Dev set accuracy is inflated because you tuned the prompt against it. Test set accuracy is the honest number. 92.3% with 100% TPR means the judge catches every real pass. The 86% TNR means it misses some real fails (like the Memphis completeness issue). If those numbers are unacceptable, collect more labeled data and iterate, but never re-tune on the test set. |
 | 7 | "Why build two separate judges instead of one judge that checks everything?" | A multi-criteria judge produces a blended verdict where you can't isolate which criterion failed. The Memphis example proves this: the Factual Accuracy judge correctly says PASS (the numbers are right) while the Completeness judge would say FAIL (the response doesn't fully answer the question). One combined judge would give you a verdict you can't debug. |
 
 ---

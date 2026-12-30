@@ -280,7 +280,7 @@ Use these bridges when transitioning between modules:
 |---|---|
 | **Module 01 (Operational Metrics) to here** | "Module 01 showed you anomalies in latency and token counts. Those anomalies tell you *where* to look. This module teaches you *what* to look for when you get there." |
 | **Here to Module 02 (Quality Metrics)** | "You just wrote a binary question and sketched a judge prompt. Module 02 teaches you how to calibrate that judge: labeled test sets, agreement scores, the full scorecard." |
-| **Here to Module 04 (Agentic Metrics)** | "These same restaurant traces appear in Module 04. The problem categories you built here become the metrics you track there. You'll see the same agent, the same failures, measured at scale." |
+| **Here to Module 04 (Agentic Metrics)** | "Module 04 uses a different agent and different data: a city-population agent with web search, and a tool-selection test set. The habit carries over: read what the agent actually did, name the failure, then measure it with a code check where the answer is objective and a judge only where it isn't." |
 
 ---
 
