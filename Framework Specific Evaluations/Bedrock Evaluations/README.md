@@ -6,6 +6,8 @@ The other modules run their judges in the notebook. Amazon Bedrock also runs eva
 
 This module runs one LLM-as-a-judge **model evaluation job** with your own inference responses ("bring your own inference responses"), so the same job can grade any application or model, on Bedrock or elsewhere. It combines three built-in metrics with a custom binary metric, then checks the managed judge against a programmatic ground-truth check, using the TPR and TNR method from [Foundational Evaluations, 02 Quality Metrics](../../Foundational%20Evaluations/02-quality-metrics/).
 
+The [AgentCore](../AgentCore/) module covers a different service: AgentCore Evaluations scores agent sessions, traces and tool calls, while a Bedrock model evaluation job scores a dataset of prompts and responses. The two share some metric names, such as `Builtin.Correctness`.
+
 ## What you'll learn
 
 1. When a managed evaluation job fits better than a judge in your notebook
@@ -81,7 +83,7 @@ Your own credentials need, in addition to `bedrock:InvokeModel`:
 pip install -r requirements.txt
 ```
 
-The notebook uses `AWS_REGION`, or `us-east-1` when it is not set.
+The notebook uses `AWS_REGION`, or `us-east-1` when it is not set. Both model IDs are US cross-Region inference profiles (`us.`), so `AWS_REGION` must be a US Region unless you change the IDs.
 
 ## Learn more
 
