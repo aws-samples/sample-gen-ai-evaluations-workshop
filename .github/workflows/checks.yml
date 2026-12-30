@@ -49,8 +49,37 @@ jobs:
           --per-file-ignores "Workload Specific Evaluations/MultiModal RAG/utils.py:F821"
           .
 
+  # Pull requests that change only Markdown outside plugins/ skip the unit tests.
+  # The static and skills jobs still run: they check Markdown too.
+  changes:
+    name: Detect docs-only pull requests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          printf '%s\n' "$changed"
+          if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qv '\.md$' \
+             && ! printf '%s\n' "$changed" | grep -q '^plugins/'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "Only Markdown outside plugins/ changed: unit tests are skipped."
+          fi
+
   tests:
     name: Offline unit tests
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
