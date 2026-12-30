@@ -12,6 +12,8 @@ import pytest
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+pytest.importorskip("harbor")
+
 from harbor.models.task.config import EnvironmentConfig, NetworkMode, NetworkPolicy  # noqa: E402
 from harbor.models.trial.paths import TrialPaths  # noqa: E402
 

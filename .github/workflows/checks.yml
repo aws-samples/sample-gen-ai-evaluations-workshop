@@ -1,0 +1,115 @@
+name: Repository checks
+
+# Checks that need no AWS account or Bedrock access, so they run on every pull
+# request, including pull requests from forks.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: Notebooks, model IDs, and Python syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install nbformat==5.10.4 ruff==0.14.2
+
+      - name: Notebooks are valid nbformat
+        run: python .github/scripts/check_repo.py notebooks
+
+      - name: No new hard-coded Bedrock model IDs (CONTRIBUTING.md, "Model IDs")
+        run: python .github/scripts/check_repo.py model-ids
+
+      - name: No real AWS account IDs in ARNs
+        run: python .github/scripts/check_repo.py aws-ids
+
+      # Only checks for code that cannot run: syntax errors and undefined names.
+      # --isolated ignores per-module ruff settings, which choose style rules.
+      - name: Python and notebook code compiles and has no undefined names
+        run: >-
+          ruff check --isolated --output-format github
+          --select E9,F63,F7,F82
+          --extend-exclude "**/node_modules"
+          --per-file-ignores "Workload Specific Evaluations/MultiModal RAG/utils.py:F821"
+          .
+
+  # Pull requests that change only Markdown outside plugins/ skip the unit tests.
+  # The static and skills jobs still run: they check Markdown too.
+  changes:
+    name: Detect docs-only pull requests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          printf '%s\n' "$changed"
+          if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qv '\.md$' \
+             && ! printf '%s\n' "$changed" | grep -q '^plugins/'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "Only Markdown outside plugins/ changed: unit tests are skipped."
+          fi
+
+  tests:
+    name: Offline unit tests
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Each module's extra test dependencies come from its tests/requirements.txt.
+      - run: pip install pytest==8.4.2 pandas boto3 python-dotenv
+
+      # Finds every tests/ folder with test_*.py files (CONTRIBUTING.md, "Unit tests (optional)").
+      - name: Module unit tests (no Docker, Harbor, or AWS calls)
+        env:
+          AWS_REGION: us-east-1  # some suites build ARNs; none call AWS
+        run: python .github/scripts/run_tests.py
+
+      - name: Model Upgrade gold sets are valid
+        working-directory: Workload Specific Evaluations/Model Upgrade
+        run: python scripts/validate_gold_sets.py
+
+  skills:
+    name: Interactive Learning skill files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate SKILL and CHALLENGE files
+        working-directory: Interactive Learning
+        run: bash meta/validate_skills.sh
