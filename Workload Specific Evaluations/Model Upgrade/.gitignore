@@ -1,0 +1,26 @@
+# Resolved gateway IDs / endpoints + teardown manifest (account-specific, not for commit)
+gateway/.resolved.json
+gateway/.teardown.json
+evaluators/.created.json
+.venv/
+
+# Local run artifacts
+generated/
+*.pyc
+__pycache__/
+.ipynb_checkpoints/
+
+# Never commit secrets
+.env
+
+# Build tooling (not learner-facing)
+_build_notebook.py
+NOTEBOOK_OUTLINE.md
+
+# Where live and test runs write their results (the published run is data/committed_run/)
+data/live_run/
+data/test_run/
+
+# Alternative harness: the code package built by agent_alt/build_zip.py, and what its deploy created
+agent_alt/build/
+agent_alt/.deployed.json

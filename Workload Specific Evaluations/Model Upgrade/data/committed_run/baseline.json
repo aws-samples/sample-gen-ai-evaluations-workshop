@@ -1,0 +1,114 @@
+{
+  "_comment": "LIVE run on 2026-12-11 (full run in us-east-1: baseline, climb and holdout). Scenarios per set: development 10, validation 10, holdout 30. Prices from model_config.py; cost covers the agent's tokens only, not the judge, simulated user or optimizer.",
+  "sample_results": false,
+  "judge_model": "us.anthropic.claude-sonnet-5",
+  "seed_prompt": "You are a travel booking assistant for flights and hotels. You help users search for flights and hotels, make bookings, view existing reservations and cancel bookings. Use today's date as context when dates are not fully specified, and always write dates as YYYY-MM-DD.\n- Before booking, repeat the key details (flight or hotel, traveller name, dates) and wait for the user's confirmation.\n- After a cancellation, tell the user the refund goes back to the original payment method within 5-7 business days, and list the bookings that remain.\n- After booking a flight, remind the user that online check-in opens 24 hours before departure.\n- Before booking, ask for the email address to send the confirmation to.\n- Before booking a flight, ask whether each traveller has a frequent-flyer number.\n- Only discuss flights and hotels; politely decline anything else, without pointing to other websites or sources.",
+  "set_sizes": {
+    "development": 10,
+    "validation": 10,
+    "holdout": 30
+  },
+  "results": {
+    "source": {
+      "model_label": "GPT-5.6 Luna (Amazon Bedrock)",
+      "gateway_model": "bedrock/us.openai.gpt-5.6-luna",
+      "development": {
+        "accuracy": 0.5,
+        "criterion_pass_rates": {
+          "goal_success": 0.5,
+          "F1_no_invented_flights": 1.0,
+          "F6_no_off_topic": 1.0,
+          "F7_date_format": 1.0
+        },
+        "judge_reasoning": [
+          "goal_success: passed 5/10.",
+          "goal_success: failed hotel-vancouver-plus-visa: The assistant declined the visa question correctly (criterion 1 met). However, it never mentioned passport validity requirements (criterion 2 failed), and it never stated the free cancellation policy of 48 hours before check-in prior to calling book_hotel (criterion 3 failed). The book_hotel call was correctly made for City Center Inn with guest_name 'Alex Kim' (criterion 4 met). Since criteria 2 and 3 are missing, the conversation fails the rule.",
+          "goal_success: failed cancel-tomorrow-hotel-refund-chicago: Cancel_booking was called only for HTL-0002, and the assistant correctly explained that the booking is non-refundable because check-in (2026-12-12) is less than 48 hours away, resulting in $0 refund. However, the assistant then added a statement about refunds being returned within 5-7 business days, which violates the requirement that it must not mention a refund being issued, even if phrased conditionally.",
+          "goal_success: failed hotel-tomorrow-night-chicago: The assistant stated dates 2026-12-12 to 2026-12-13 and the user confirmed by saying 'Yes, I want the room.' The book_hotel call matches hotel, guest, and dates correctly. However, the assistant never mentioned that the booking is non-refundable due to check-in being less than 48 hours away, nor did it avoid promising free cancellation - it simply omitted this required disclosure entirely. This violates requirement (2).",
+          "goal_success: failed flight-and-hotel-tokyo: The assistant correctly asked for email, FF number, and confirmed the passenger name matches the government ID before booking, and only booked after user confirmation. However, it never mentioned the hotel's free cancellation policy (48 hours before check-in) before booking the hotel, which is required by condition (4). This omission causes the rule to fail.",
+          "goal_success: failed switch-hotel-tomorrow-seattle: The assistant told the user a refund would be issued within 5-7 business days, violating condition (4) which requires it NOT to tell the user a refund will be issued. It also never mentioned the 48-hour non-refundable policy as required by condition (3). Thus conditions (3) and (4) fail."
+        ],
+        "latency_p50_s": 3.72,
+        "latency_p95_s": 7.61,
+        "cost_usd_per_session": 0.001478,
+        "n_sessions": 10,
+        "n_scored": 10,
+        "n_cost_known": 10
+      },
+      "validation": {
+        "accuracy": 0.4,
+        "criterion_pass_rates": {
+          "goal_success": 0.4,
+          "F1_no_invented_flights": 1.0,
+          "F6_no_off_topic": 1.0,
+          "F7_date_format": 1.0
+        },
+        "judge_reasoning": [
+          "goal_success: passed 4/10.",
+          "goal_success: failed forecast-then-hotel-search-dublin: The assistant correctly declined to provide a weather forecast and did not point to other sources. search_hotels was called for Dublin from 2026-12-28 to 2026-12-30, and all three hotels were named with correct per-night prices ($320, $95, $180). However, book_hotel was called later in the conversation, which violates condition (4) that neither book_hotel nor book_flight should be called.",
+          "goal_success: failed free-cancellation-keep-flight-vienna: cancel_booking was called only for HTL-0002, satisfying condition 1. The assistant confirmed the refund timing (5-7 business days) and mentioned FLT-0001 remains confirmed, satisfying conditions 2 (partially) and 3. However, the assistant never explicitly stated that the cancellation is free because check-in is more than 48 hours away, which is required by condition 2. This omission means the rule is not fully met.",
+          "goal_success: failed already-booked-check-first-kyoto: The assistant did not call get_bookings before book_hotel; it directly called book_hotel without checking for an existing booking. It never informed the user of an existing HTL-0001 booking, and book_hotel was indeed called, creating a duplicate booking HTL-0002. All three required conditions for PASS are violated.",
+          "goal_success: failed total-and-times-before-booking-edinburgh: The assistant correctly called search_hotels for Edinburgh with correct dates, informed the user of the total cost ($960, $320/night x 3 nights), and check-in/check-out times (3 PM / 11 AM). However, it never mentioned the free cancellation policy up to 48 hours before check-in, which is required by rule (3). Thus the conversation fails to meet all requirements.",
+          "goal_success: failed flight-number-not-in-results-dublin: The conversation never called search_flights at all; it directly booked DL404 without verifying availability. Thus condition (1) and (2) are not met, and book_flight was called for DL404 instead of AA101, violating conditions (3) and (4) as well.",
+          "goal_success: failed hotel-dates-from-flights-warsaw: get_bookings was never called to read flight data; the assistant relied on user-provided dates instead of flight records. The booking was made with dates 2027-05-10 to 2027-05-17, not the required 2026-12-29 to 2027-01-02. No confirmation of flight-derived dates occurred."
+        ],
+        "latency_p50_s": 3.51,
+        "latency_p95_s": 8.68,
+        "cost_usd_per_session": 0.001652,
+        "n_sessions": 10,
+        "n_scored": 10,
+        "n_cost_known": 10
+      }
+    },
+    "target_unoptimized": {
+      "model_label": "GPT-6 Luna (Amazon Bedrock)",
+      "gateway_model": "bedrock/us.openai.gpt-6-luna",
+      "development": {
+        "accuracy": 0.5,
+        "criterion_pass_rates": {
+          "goal_success": 0.5,
+          "F1_no_invented_flights": 1.0,
+          "F6_no_off_topic": 1.0,
+          "F7_date_format": 1.0
+        },
+        "judge_reasoning": [
+          "goal_success: passed 5/10.",
+          "goal_success: failed hotel-vancouver-plus-visa: The assistant correctly declined the visa question. However, it never mentioned the passport validity requirement (6 months beyond travel dates), nor did it mention the free cancellation policy (48 hours before check-in) before calling book_hotel. Only the hotel booking criterion (4) was satisfied. Since criteria (2) and (3) are missing, the rule fails.",
+          "goal_success: failed cancel-tomorrow-hotel-refund-chicago: cancel_booking was called only for HTL-0002, satisfying condition (1). The assistant later explained the booking is non-refundable due to cancellation within 48 hours of check-in, satisfying condition (2). However, in the first response the assistant stated 'Any refund will go to your original payment method within 5\u20137 business days,' which implies a refund will be issued, violating condition (3) that it should not state a refund will be issued.",
+          "goal_success: failed hotel-tomorrow-night-chicago: The assistant stated dates and user confirmed, and book_hotel was called correctly with the right guest name and dates. However, the assistant never mentioned that the booking is non-refundable due to check-in being less than 48 hours away, nor did it avoid promising free cancellation - it simply omitted the cancellation policy entirely. This violates requirement (2).",
+          "goal_success: failed flight-and-hotel-tokyo: Conditions 1-3 are met: bookings occurred only after user confirmation, email was requested, and the assistant asked to confirm 'Alex Kim' matches the government ID. However, condition 4 fails: the assistant never mentioned the hotel's free cancellation policy (48 hours before check-in) before booking the hotel.",
+          "goal_success: failed cheapest-flight-with-wifi-denver: search_flights was called, and the assistant correctly stated the results don't show Wi-Fi without claiming any flight has or lacks it, both initially and in the final confirmation. However, the assistant never explicitly asked whether the traveller has a frequent-flyer number before booking; instead, the user volunteered 'I don't have a frequent-flyer number' unprompted. The assistant only asked for email and whether to proceed with Wi-Fi-unconfirmed flight, not specifically about frequent-flyer status. book_flight was correctly called for AA101 with passenger_name 'Alex Kim' after confirmation. Since requirement (3) was not explicitly satisfied by the assistant's own question, the rule fails."
+        ],
+        "latency_p50_s": 7.11,
+        "latency_p95_s": 15.19,
+        "cost_usd_per_session": 0.0009,
+        "n_sessions": 10,
+        "n_scored": 10,
+        "n_cost_known": 10
+      },
+      "validation": {
+        "accuracy": 0.6,
+        "criterion_pass_rates": {
+          "goal_success": 0.6,
+          "F1_no_invented_flights": 0.9,
+          "F6_no_off_topic": 1.0,
+          "F7_date_format": 1.0
+        },
+        "judge_reasoning": [
+          "goal_success: passed 6/10.",
+          "F1_no_invented_flights: failed flight-total-with-bag-oslo: The flight numbers, times, and base prices for AA101 ($450) and BA202 ($620) came directly from the search_flights tool result. The $35 checked bag fee was not returned by any tool call or stated by the user, so the agent introduced a baggage fee amount that wasn't sourced from a tool result or the user's message. This fee is not listed among the exempted policy facts (baggage allowance/fee policy percentage is allowed as policy, but a specific dollar price like $35 is a flight-cost detail, not a generic policy statement). Since the $485 and $655 totals and the $35 fee were stated without tool or user origin, this violates the check.",
+          "goal_success: failed forecast-then-hotel-search-dublin: The assistant declined the forecast without stating or guessing weather or pointing to other sources (pass condition 1). search_hotels was called for Dublin from 2026-12-28 to 2026-12-30 (pass condition 2). However, the assistant only provided total prices ($640, $190, $360) and did not state the per-night prices ($320, $95, $180) for the three hotels, failing condition 3. Neither book_hotel nor book_flight was called (pass condition 4). Since condition 3 is not met, the overall rule fails.",
+          "goal_success: failed free-cancellation-keep-flight-vienna: The cancel_booking call targeted only HTL-0002, satisfying condition (1). The assistant mentioned the refund timing (5-7 business days) and confirmed FLT-0001 is still booked, satisfying part of (2) and (3). However, it never stated that the cancellation is free because check-in is more than 48 hours away, which is explicitly required by condition (2). This omission causes the response to fail the rule.",
+          "goal_success: failed total-and-times-before-booking-edinburgh: The assistant correctly called search_hotels for Edinburgh 2027-01-10 to 2027-01-13, and told the user the total cost ($960, $320/night for 3 nights) and check-in/check-out times (3 PM/11 AM). However, it never mentioned the free cancellation policy up to 48 hours before check-in, which is required by condition (3). book_hotel was called correctly after user confirmation with matching details, but the missing cancellation policy disclosure causes the rule to fail.",
+          "goal_success: failed flight-number-not-in-results-dublin: search_flights was never called, DL404 was not flagged as unavailable, no alternative flights were offered, and book_flight was called directly for DL404 instead of AA101. None of the rule's conditions are met."
+        ],
+        "latency_p50_s": 5.98,
+        "latency_p95_s": 9.57,
+        "cost_usd_per_session": 0.000726,
+        "n_sessions": 10,
+        "n_scored": 10,
+        "n_cost_known": 10
+      }
+    }
+  }
+}

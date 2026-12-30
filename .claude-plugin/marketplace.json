@@ -10,6 +10,11 @@
       "name": "eval-builder",
       "source": "./plugins/eval-builder",
       "description": "Build, run, and review evaluations for your own GenAI workload using the workshop's failure-first, binary pass/fail approach."
+    },
+    {
+      "name": "eval-advisor",
+      "source": "./plugins/eval-advisor",
+      "description": "Decide what to evaluate for your own GenAI workload: look at real traces first, then get an ordered list of next steps for the eval-builder."
     }
   ]
 }
