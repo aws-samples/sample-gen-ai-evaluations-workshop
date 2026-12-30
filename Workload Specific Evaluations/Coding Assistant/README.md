@@ -10,3 +10,7 @@ The module has two steps. Each folder has the scripts for its step; each noteboo
 | 2. Run the tasks with any agent and model, and grade them | [`step2-run-evals/`](step2-run-evals/) | [`step2-run-evals.ipynb`](step2-run-evals.ipynb) |
 
 Step 2 has four tasks made before the workshop, so you can start with it. To reuse a step, take its folder: [`step2-run-evals/README.md`](step2-run-evals/README.md) runs the same steps from a terminal.
+
+## Check the judges (optional)
+
+[`judge-validation/`](judge-validation/) measures how often the PR-review judge agrees with a labeled set of finding pairs, and how often it changes its answer between runs. It runs offline, or against Bedrock with the grader's own judge.
