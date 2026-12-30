@@ -184,3 +184,28 @@ def test_report_has_no_live_lines_for_the_baseline(pairs):
 def _named(fn, name):
     fn.info = {"name": name}
     return fn
+
+
+def test_compare_keeps_both_answers_when_both_judges_share_a_name(pairs):
+    judge = _named(perfect, "live")
+    first = vj.build_result(pairs, judge, vj.run_judge(pairs, perfect, 1), {"model": "m1"})
+    second = vj.build_result(pairs, judge, vj.run_judge(pairs, lambda p: not p["label"], 1), {"model": "m2"})
+    out = vj.compare(first, second)
+    assert len(out["disagreements"]) == len(pairs)
+    for entry in out["disagreements"]:
+        assert entry["first"] == entry["label"] and entry["second"] == (not entry["label"])
+    assert out["first"]["model"] == "m1" and out["second"]["model"] == "m2"
+
+
+def test_metrics_report_tnr_next_to_tpr():
+    m = vj.metrics([True, True, False, False, False], [True, False, True, False, False])
+    assert m["tpr"] == m["recall"] == 0.5
+    assert m["tnr"] == round(2 / 3, 4)
+    assert vj.metrics([True], [True])["tnr"] is None
+
+
+def test_report_shows_tpr_and_tnr(pairs):
+    judge = _named(perfect, "baseline-overlap")
+    text = vj.report(vj.build_result(pairs, judge, vj.run_judge(pairs, lambda p: True, 1)))
+    assert "| run | accuracy | TPR (recall) | TNR | precision | F1 |" in text
+    assert "TPR (recall) 1.00, TNR 0.00" in text

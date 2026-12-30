@@ -64,7 +64,8 @@ def metrics(labels, answers) -> dict:
     tn = sum(1 for lab, ans in zip(labels, answers) if not lab and not ans)
     return {"tp": tp, "fp": fp, "fn": fn, "tn": tn, "n": len(labels),
             "accuracy": _ratio(tp + tn, len(labels)), "precision": _ratio(tp, tp + fp),
-            "recall": _ratio(tp, tp + fn), "f1": _ratio(2 * tp, 2 * tp + fp + fn)}
+            "recall": _ratio(tp, tp + fn), "tpr": _ratio(tp, tp + fn), "tnr": _ratio(tn, tn + fp),
+            "f1": _ratio(2 * tp, 2 * tp + fp + fn)}
 
 
 def repeat_stats(labels, runs) -> dict:
@@ -209,13 +210,15 @@ def report(result) -> str:
     out = [f"Judge: {j.get('name')}   runs: {result['runs']}   pairs: {result['n_pairs']}", ""]
     out += judge_lines(j)
     out += ["Per run, core pairs (borderline pairs left out):", "",
-            "| run | accuracy | precision | recall | F1 |", "|---|---|---|---|---|"]
+            "| run | accuracy | TPR (recall) | TNR | precision | F1 |", "|---|---|---|---|---|---|"]
     for i, run in enumerate(s["per_run"], 1):
         c = run["core"]
-        out.append(f"| {i} | {_f(c['accuracy'])} | {_f(c['precision'])} | {_f(c['recall'])} | {_f(c['f1'])} |")
+        out.append(f"| {i} | {_f(c['accuracy'])} | {_f(c['tpr'])} | {_f(c['tnr'])} | {_f(c['precision'])} "
+                   f"| {_f(c['f1'])} |")
     m = s["majority"]["core"]
-    out += ["", f"Majority of runs, core: accuracy {_f(m['accuracy'])}, precision {_f(m['precision'])}, "
-                f"recall {_f(m['recall'])}. Confusion: TP {m['tp']}, FP {m['fp']}, FN {m['fn']}, TN {m['tn']}."]
+    out += ["", f"Majority of runs, core: accuracy {_f(m['accuracy'])}, TPR (recall) {_f(m['tpr'])}, "
+                f"TNR {_f(m['tnr'])}, precision {_f(m['precision'])}. "
+                f"Confusion: TP {m['tp']}, FP {m['fp']}, FN {m['fn']}, TN {m['tn']}."]
     st = s["stability"]
     out += ["", f"Flip rate over {st['runs']} runs: {_f(st['flip_rate'])} "
                 f"(share of pairs where the answer changed at least once).",
@@ -236,10 +239,11 @@ def compare(first, second) -> dict:
     ids = [i for i in a if i in b]
     labels = {p["id"]: p["label"] for p in first["pairs"]}
     one, two = [a[i] for i in ids], [b[i] for i in ids]
-    return {"n_shared": len(ids),
+    # Fixed keys: two live runs share the judge name "live", so keying by name would drop one answer.
+    return {"first": first["judge"], "second": second["judge"], "n_shared": len(ids),
             "agreement": _ratio(sum(1 for x, y in zip(one, two) if x == y), len(ids)),
             "kappa": kappa(one, two),
-            "disagreements": [{"id": i, "label": labels[i], first["judge"]["name"]: a[i], second["judge"]["name"]: b[i]}
+            "disagreements": [{"id": i, "label": labels[i], "first": a[i], "second": b[i]}
                               for i in ids if a[i] != b[i]]}
 
 
