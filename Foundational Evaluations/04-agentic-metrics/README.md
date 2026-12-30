@@ -16,7 +16,7 @@ This framework demonstrates multiple evaluation techniques for AI agents across 
 ### Prerequisites
 
 ```bash
-pip install strands-agents strands-agents-tools ddgs
+pip install -r ../requirements.txt
 ```
 
 ### Basic Usage
@@ -66,7 +66,7 @@ Evaluates correct tool usage across different task types:
 
 ### 4. LLM-as-a-Judge
 
-Uses stronger models to evaluate response quality:
+Uses a judge model (`JUDGE_MODEL_ID`) to evaluate response quality. Check a judge against human labels before relying on it (see [Evaluating your Judge](../02-quality-metrics/03_Evaluating_your_Judge.ipynb)):
 
 - Accuracy assessment
 - Relevance scoring

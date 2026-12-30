@@ -176,7 +176,7 @@ flowchart LR
 
 > Say: "This function does two things at once: it checks accuracy *and* extracts operational metrics. The accuracy check is the regex parsing XML tags from the agent's response. The operational check pulls tokens, time, and tool calls from the Strands metrics object. In production, you'd split these into separate collectors. Here they're combined to keep the notebook compact."
 
-**Point out the fragility:** The regex expects `<pop>` and `<area>` XML tags with pure numbers inside. Weaker models frequently fail this. They'll add commas, write "approximately 8.4 million", or skip the tags entirely. When that happens, the function throws a `ValueError`. This is intentional: it demonstrates that structured output is a capability you have to evaluate, not assume.
+**Point out the fragility:** The regex expects `<pop>` and `<area>` XML tags with pure numbers inside. Smaller models often fail this (in one run, Nova Micro missed the tags on 2 of 3 cities). They'll add commas, write "approximately 8.4 million", or skip the tags entirely. When that happens, the function throws a `ValueError`. This is intentional: it demonstrates that structured output is a capability you have to evaluate, not assume.
 
 #### Section 5: Agent Tools (Cell 10)
 
@@ -281,13 +281,15 @@ The 20-case dataset spans 5 categories:
 
 > Say: "This flag is the kind of thing that costs you an hour of debugging if you miss it. The notebook sets it explicitly, but if you're building your own evaluation harness, put it in your checklist."
 
+**Each case runs on a fresh agent** (`make_tool_agent()`). An agent's `tool_metrics` add up across every call made to it, so a reused agent would report every tool from earlier cases as used again, and later cases would pass by accident. A "none" case passes only when the agent used no tool at all. Sections 12 and 13 use fresh agents for the same reason, and Section 12 also makes a new judge per case so one verdict cannot sway the next.
+
 The cell also passes `record_direct_tool_call=True`. That is the Strands default, and it only controls whether direct `agent.tool.X()` calls are written to the message history. It does not affect `tool_metrics`, and this section never calls a tool directly. If a participant asks, it is safe to leave out.
 
 **Fresh installs:** `strands-agents-tools` 0.9.0 removed `calculator`, `file_read`, `file_write`, `current_time` and `code_interpreter`, so `requirements.txt` pins `strands-agents-tools<0.9`. If someone sees `ImportError: ... was removed in v0.9.0` in cell 34, their environment has 0.9 installed: rerun `%pip install -r ../requirements.txt` and restart the kernel.
 
 **Section 11 creates real files.** `hello.txt`, `core.txt`, `log.txt`, `status.txt` will appear in the notebook's working directory. Mention this so participants don't wonder where those came from.
 
-**AgentCore dependency:** The `AgentCoreCodeInterpreter` requires AgentCore access. If participants don't have it, those 4 test cases (code_interpreter category) will fail. The accuracy percentage will be lower, but the rest of the evaluation still runs.
+**AgentCore dependency:** The `AgentCoreCodeInterpreter` requires AgentCore access. If participants don't have it, those 4 test cases (code_interpreter category) will fail. The accuracy percentage will be lower, but the rest of the evaluation still runs. The last cell of Section 13 calls `code_interpreter.cleanup_platform()` to stop the sessions the code interpreter started; if someone stops partway, their sessions end on the service's idle timeout (15 minutes by default).
 
 #### Section 12: LLM-as-Judge (Cell 36)
 
@@ -301,7 +303,7 @@ Connect back to Module 02 notebook 03:
 
 **This section is slow.** It runs 20 agent calls plus 20 judge calls. That's 40 Bedrock invocations per participant. Consider demoing this live rather than having everyone run it.
 
-#### Section 13: Advanced Metrics Analysis (Cell 38)
+#### Section 13: Advanced Metrics Analysis (Cells 38-39)
 
 > Say: "Everything we've been extracting manually from response.metrics, this function pulls out in one call. `get_summary()` gives you cycles, duration, per-tool stats with success rates, token breakdown, and latency. In production, you'd pipe this into CloudWatch or your observability stack. The Strands SDK exposes this natively; you don't have to build the instrumentation yourself."
 
@@ -320,7 +322,7 @@ Walk through the output fields:
 | Concept | Explanation |
 |---------|-------------|
 | **Ground truth validation** | You need a known-correct dataset to compute error. Without it, you're judging vibes. The city CSV is simple by design: population and area are verifiable numbers, not subjective quality. Pick ground truth data types where "correct" has exactly one answer. |
-| **Structured output via XML tags** | Asking the agent to wrap answers in `<pop>` and `<area>` tags lets you extract numbers programmatically. This is a capability test in itself: weaker models fail to follow the format. When structured output fails, your evaluation pipeline fails, and that failure is data. |
+| **Structured output via XML tags** | Asking the agent to wrap answers in `<pop>` and `<area>` tags lets you extract numbers programmatically. This is a capability test in itself: smaller models are more likely to break the format. When structured output fails, your evaluation pipeline fails, and that failure is data. |
 | **Percent error** | `abs(actual - guessed) / actual * 100`. Normalizes across different magnitudes. A 50,000-person error on NYC (pop 8.4M) is 0.6%. The same absolute error on Boise (pop 235K) is 21%. Percent error makes cross-city comparison fair. |
 | **Meta-agent pattern** | An agent that orchestrates other agents via tool calls. The evaluator agent doesn't know anything about cities; its only tool is `eval_model`. This separation of concerns means you can swap evaluation targets without touching the orchestrator. |
 | **Tool selection accuracy** | Measures whether the agent chose the right tool, independent of answer quality. An agent can pick the right tool and still get a wrong answer (bad parameters), or pick the wrong tool and stumble into a correct answer (general knowledge). Both dimensions matter. |
