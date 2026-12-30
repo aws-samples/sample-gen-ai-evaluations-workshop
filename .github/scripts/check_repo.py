@@ -7,7 +7,8 @@ Usage, from the repository root:
     python .github/scripts/check_repo.py aws-ids       # no real AWS account IDs in ARNs
 
 CONTRIBUTING.md asks that Bedrock model IDs live in Foundational Evaluations/model_config.py
-or a module's own config file. Files named model_config.py or *_config.py are config files. Files that already hard-code IDs are listed in
+or a module's own config file. Files named model_config.py or *_config.py are config files. Test files (test_*.py and
+anything under a tests/ directory) are skipped, because fixtures name models. Files that already hard-code IDs are listed in
 .github/model-id-baseline.txt so this check can block new ones without breaking existing
 modules. When you move a file to the shared config, delete its line from the baseline.
 """
@@ -69,7 +70,8 @@ def check_model_ids() -> int:
     }
     errors, seen = 0, set()
     for path, rel in files(".py", ".ipynb"):
-        if path.name.endswith("_config.py"):
+        # Config files hold the IDs; tests need model names as fixtures.
+        if path.name.endswith("_config.py") or path.name.startswith("test_") or "tests" in rel.split("/"):
             continue
         ids = sorted({m.strip("\"'") for m in MODEL_ID.findall(code_text(path))})
         if not ids:
@@ -79,7 +81,8 @@ def check_model_ids() -> int:
             errors += 1
             print(
                 f"::error file={rel}::hard-coded Bedrock model ID(s) {', '.join(ids)}. "
-                "Import them from Foundational Evaluations/model_config.py (see CONTRIBUTING.md)."
+                "Import them from Foundational Evaluations/model_config.py or the module's own "
+                "model_config.py (see CONTRIBUTING.md)."
             )
     for rel in sorted(baseline - seen):
         print(f"::notice::{rel} no longer hard-codes model IDs; remove it from .github/model-id-baseline.txt")

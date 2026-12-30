@@ -21,4 +21,7 @@ Workload Specific Evaluations/Speech to Speech/sample_s2s_app/python-server/open
 Workload Specific Evaluations/Speech to Speech/sample_s2s_app/python-server/s2s_session_manager.py
 Workload Specific Evaluations/Speech to Speech/sample_s2s_app/python-server/server.py
 Workload Specific Evaluations/Speech to Speech/sample_s2s_app/python-server/session_transition_manager.py
-plugins/eval-builder/tests/test_build_report.py
+# Found when main was merged into this branch (Dec 2026): added to main after the list above was taken.
+Workload Specific Evaluations/Coding Assistant/step2-run-evals.ipynb
+Workload Specific Evaluations/Coding Assistant/step2-run-evals/agentcore_aws.py
+Workload Specific Evaluations/Coding Assistant/step2-run-evals/harbor_env/probe_agent.py
