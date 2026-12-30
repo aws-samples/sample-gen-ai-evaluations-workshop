@@ -13,6 +13,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+pytest.importorskip("harbor")
+
 from harbor.environments.base import ExecResult  # noqa: E402
 
 from harbor_env.tests import tamper_agent as ta  # noqa: E402

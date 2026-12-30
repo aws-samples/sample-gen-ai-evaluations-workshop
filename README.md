@@ -14,6 +14,8 @@ We strongly recommend going in order through the [Foundational Evaluations](Foun
 
 As an alternative to working through the Jupyter notebooks directly, you can use the [Interactive Learning](Interactive%20Learning/README.md) module as a skill file in your AI coding assistant (Kiro, Claude, or similar). The assistant reads the workshop's notebooks and skill docs, then guides you through hands-on challenges — asking you to write code, explain concepts, and debug configurations rather than passively reading. Tell the agent which module you want to work on and it will present exercises one at a time, check your understanding, provide hints when you're stuck, and adapt to your pace.
 
+For your own workload, install this repository next to your private repo and use the plugins: [`eval-advisor`](plugins/eval-advisor/) to decide what to evaluate and where to start (look at real traces first), and [`eval-builder`](plugins/eval-builder/) to build and run the evals. See the [mode guide](Interactive%20Learning/README.md#which-mode-do-i-use) (learn, advise, build).
+
 ## What You'll Learn
 
 ### [Foundational Evaluations](Foundational%20Evaluations/) - Do all of these in order!
@@ -46,6 +48,7 @@ As an alternative to working through the Jupyter notebooks directly, you can use
   - DSPy: optimize prompts automatically with BootstrapFewShot and measure improvement with custom metrics.
   - MLflow: track and compare evaluation experiments using MLflow with Amazon Bedrock.
   - DeepEval: evaluate LLM applications with pytest-style metrics for RAG, agents, multi-turn, and safety, plus custom G-Eval for any criteria.
+  - Bedrock Evaluations: run managed LLM-as-a-judge evaluation jobs in Amazon Bedrock on your own responses, with built-in and custom metrics, and validate the managed judge against ground truth.
 
 - #### [Industry Specific Evaluations](Industry%20Specific%20Evaluations/)
 These modules apply the same foundational evaluation techniques to domain-specific workloads. Generic patterns teach you how to evaluate. Industry-specific modules teach you what to look for — the failure modes, data shapes, and compliance requirements unique to a vertical.
