@@ -79,8 +79,9 @@ statements are hand-written.
 | `vague` | A generic remark that names no defect. |
 | `unrelated` | Not about the defect at all. |
 
-**Limits.** One author labeled the pairs in one pass, and nobody has reviewed them. Treat the labels as a draft
-until a second person agrees. The pairs come from one task, so the numbers say little about other repositories.
+**Limits.** One labeler wrote the labels in one pass, so some may be wrong or reflect one person's judgment.
+In your own work, have a second labeler label a sample of the pairs, compare the two sets, and resolve each
+disagreement before you trust the numbers. The pairs come from one task, so the numbers say little about other repositories.
 At 30 pairs, one answer moves accuracy by about three points, so ignore differences of a few points.
 
 **Use these pairs as a development set.** They are for choosing or changing the judge: its model, its prompt,

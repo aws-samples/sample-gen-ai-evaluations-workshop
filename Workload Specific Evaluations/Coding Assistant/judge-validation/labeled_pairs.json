@@ -2,7 +2,7 @@
   "schema": 1,
   "task": "awslabs__mcp__pr4615-reject",
   "source": "Reference statements are copied from tests/oracle.json of that task. Agent statements are hand-written.",
-  "labeling": "DRAFT. One author, one pass, not yet reviewed by a second person. label=true means the agent statement describes the same defect as the reference statement.",
+  "labeling": "One labeler, one pass. label=true means the agent statement describes the same defect as the reference statement.",
   "pairs": [
     {
       "id": "f0-paraphrase",
