@@ -5,7 +5,7 @@ ipywidgets
 PyPDF2
 pandas
 strands-agents>=1.5.0
-strands-agents-tools>=0.2.4
+strands-agents-tools>=0.2.4,<0.9
 python-jose>=3.3.0
 rich
 matplotlib

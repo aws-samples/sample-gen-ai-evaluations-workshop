@@ -76,3 +76,7 @@ By completing this module, you will:
 - Make data-driven decisions about model selection based on performance requirements
 
 This foundation in operational metrics is essential before moving on to quality and agentic evaluations in subsequent modules.
+
+## For trainers
+
+Delivery notes for running this module in a workshop: [trainer-notes-01-operational-metrics.md](trainer-notes-01-operational-metrics.md).
