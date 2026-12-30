@@ -89,16 +89,34 @@ pip install boto3 pandas numpy
 pip install matplotlib seaborn scipy
 
 # Foundational Module 04 — Agentic Metrics
-pip install strands-agents duckduckgo-search beautifulsoup4
+pip install strands-agents ddgs beautifulsoup4
 
 # Optional Workload Evaluations
 pip install llama-index faiss-cpu chromadb python-dotenv PyPDF2
 
 # Optional Framework Evaluations
-pip install strands-agents strands-agents-tools strands-agents-evals "dspy>=3.1,<4" bedrock-agentcore duckduckgo-search
+pip install strands-agents strands-agents-tools strands-agents-evals "dspy[litellm]>=3.1,<4" bedrock-agentcore ddgs
 
 # Requires Node.js 18+
 npm install -g promptfoo
+```
+
+### Model IDs
+
+Do not hard-code Bedrock model IDs in notebooks or helper code. The default and judge models are defined once, in [`Foundational Evaluations/model_config.py`](Foundational%20Evaluations/model_config.py), so a model can be replaced in one place when it is retired. Import `DEFAULT_MODEL_ID` and `JUDGE_MODEL_ID` from that file; its docstring shows the import for notebooks in other modules.
+
+A module can keep its own `model_config.py` for settings that are specific to it, such as the candidate set in Capacity Management or the prompts in Multiagent Shared Context. If the module also needs the workshop's default or judge model, that file should read them from the shared file instead of repeating the IDs.
+
+Claude Sonnet 5 rejects the `temperature` and `top_p` parameters, so do not send them.
+
+### Unit tests (optional)
+
+Put offline unit tests in a `tests/` folder inside your module, in files named `test_*.py`. They must not call AWS or the network. List any extra packages the tests need in `tests/requirements.txt`. For a heavy optional package, skip the test when it is missing with `pytest.importorskip("<package>")`.
+
+CI finds these folders and runs them on every pull request, except a pull request that changes only Markdown files outside `plugins/`. To run them all locally, from the repository root:
+
+```bash
+python .github/scripts/run_tests.py
 ```
 
 

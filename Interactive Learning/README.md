@@ -12,22 +12,53 @@ teach through questions, small implementation steps, and applied challenges.
 4. Work through one question at a time; the assistant checks your reasoning
    before advancing.
 
-## Two modes: Learn vs. Build
+## Three modes: Learn, Advise, Build
 
-- **Learn mode (tutor)** — the SKILLs below teach evaluation techniques through hands-on, Socratic challenges. Say _"Teach me about [topic]."_
-- **Build mode (`eval-builder`)** — a separate skill that **builds real evals for your own workload** using a failure-first approach: it discovers what's actually failing, maps failures to the right workshop modules, and scaffolds binary pass/fail judges. It also has a **Review mode** that grades your existing eval pipeline against what the workshop teaches.
+- **Learn mode (tutor)**: the SKILLs below teach evaluation techniques through hands-on, Socratic challenges. Say _"Teach me about [topic]."_
+- **Advise mode (`eval-advisor`)**: a consultant that talks with you to decide **what** to evaluate and in what order. It looks at what exists in your repo, starts you on error analysis of real traces, and writes `evals/eval-brief.md` with ordered next steps.
+- **Build mode (`eval-builder`)**: a separate skill that **builds real evals for your own workload** using a failure-first approach: it discovers what's actually failing, maps failures to the right workshop modules, and scaffolds binary pass/fail judges. It also has a **Review mode** that grades your existing eval pipeline against what the workshop teaches.
+
+### Which mode do I use?
+
+| You want to... | Use |
+|---|---|
+| Understand a technique (judges, trace review, RAG metrics) | Learn (tutor) |
+| Decide where to start, or what an evaluation framework for your app should include | Advise (`eval-advisor`) |
+| Create and run evals for your app now, or review the evals you already have | Build (`eval-builder`) |
+
+A common path: advise (decide, and start looking at traces) -> build (scaffold the evals). Use the tutor at any point to learn a topic in depth. Advise and Build both run in **your own** workload repository.
+
+## Advise mode: `eval-advisor`
+
+[`eval-advisor`](../plugins/eval-advisor/) is a plugin for Kiro, Claude Code, and Codex, installed the same way as `eval-builder` below (use `eval-advisor` as the plugin name and `plugins/eval-advisor` as the Kiro folder). Run it from the repository that holds your workload and say _"help me decide what to evaluate"_. It reads local files read-only, never runs your workload, and writes `evals/eval-brief.md`. To continue later, say _"continue from my eval brief"_. To build, start `eval-builder` and tell it to read `evals/eval-brief.md` first.
 
 ## Build mode: `eval-builder`
 
-[`eval-builder/`](eval-builder/) is a portable skill for Claude Code and Kiro. It runs in **your own** workload repo (not this one), reads the workshop's live module content as its source of truth, and produces an interactive HTML report.
+[`eval-builder`](../plugins/eval-builder/) is a plugin for Kiro, Claude Code, and Codex. It runs in **your own** workload repo (not this one), reads the workshop's live module content as its source of truth, and produces an interactive HTML report.
 
-**Install (agent-driven — no manual file moving, no script):**
+**Install:**
 
-1. Clone this workshop repo and open it with your AI assistant (Kiro or Claude Code).
-2. Say: **"install the eval-builder skill."**
-3. The assistant copies `Interactive Learning/eval-builder/` into your global skills directory:
-   - Kiro → `~/.kiro/skills/eval-builder/`
-   - Claude Code → `~/.claude/skills/eval-builder/`
+- **Claude Code**
+  ```bash
+  claude plugin marketplace add aws-samples/sample-gen-ai-evaluations-workshop
+  claude plugin install eval-builder@genai-evals-workshop
+  ```
+- **Codex**
+  ```bash
+  codex plugin marketplace add aws-samples/sample-gen-ai-evaluations-workshop
+  codex plugin add eval-builder@genai-evals-workshop
+  ```
+- **Kiro** — clone this repo, then either run `kiro-cli powers install <clone>/plugins/eval-builder`, or in the Kiro IDE open **Powers → Add Custom Power → Import power from a folder** and select `plugins/eval-builder`.
+
+Start a new session after installing. The plugin needs AWS credentials with Amazon Bedrock access in the account and Region of the workload you evaluate.
+
+**Notes by tool:**
+
+- **Kiro** asks once for permission to load the Power the first time you use it. Approve it. In headless runs (`kiro-cli chat --no-interactive`), add `--trust-tools=kiro_powers` or the Power can't load and Kiro answers without it.
+- **Codex:** run the skill in an interactive session. In `codex exec`, Codex tends to work through the whole flow without stopping at the approval gates.
+- **Any tool:** set `EVAL_WORKSHOP_DIR` to a local clone of this workshop to skip the clone the skill otherwise makes in `/tmp`.
+
+**Plugin manifests:** `plugins/eval-builder/plugin.json` is the portable [Agent Plugins](https://agent-plugins.org/) manifest; Kiro reads it. `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json` are optional and only add each tool's display metadata (name, description, and Codex's prompt suggestions). All three tools find the skill in `skills/` without them. One marketplace file, `.claude-plugin/marketplace.json` at the repository root, serves both Claude Code and Codex.
 
 **Use it:**
 
@@ -63,6 +94,7 @@ teach through questions, small implementation steps, and applied challenges.
 | [SKILL-chatbot](workload%20evals/SKILL-chatbot.md) | Multi-turn simulation, binary evaluators, and synthetic test data |
 | [SKILL-red-teaming](workload%20evals/SKILL-red-teaming.md) | Adversarial testing for LLM apps, guardrails, RAG, and agents |
 | [SKILL-multiagent-context](workload%20evals/SKILL-multiagent-context.md) | Shared-context quality across hub-spoke and peer-to-peer agents |
+| [SKILL-coding-assistant](workload%20evals/SKILL-coding-assistant.md) | Sealed PR review and coding datapoints from git history, oracles, and binary pass/fail gates |
 | [CHALLENGE-capstone](workload%20evals/CHALLENGE-capstone.md) | **Capstone:** integrate several workload evaluation techniques |
 
 ### Framework-Specific Evaluations
@@ -99,4 +131,10 @@ lesson from source notebooks. Validate changes with:
 
 ```bash
 bash meta/validate_skills.sh path/to/SKILL-name.md
+```
+
+If you change the module layout, also check that the `eval-advisor` routing table still points at real paths (run from the repository root):
+
+```bash
+python3 plugins/eval-advisor/tests/test_routing_paths.py
 ```

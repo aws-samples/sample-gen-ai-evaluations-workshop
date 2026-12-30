@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "model-upgrade-agent"
+version = "0.1.0"
+description = "Travel agent under test for the Model Upgrade module, deployed to AgentCore Runtime"
+requires-python = ">=3.10"
+dependencies = [
+    "aws-opentelemetry-distro",       # sends the agent's traces to CloudWatch (AgentCore Observability)
+    "bedrock-agentcore == 1.25.0",
+    "boto3 >= 1.43.119",
+    "httpx >= 0.28",
+    "openai >= 2.0",
+    "strands-agents >= 1.66.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

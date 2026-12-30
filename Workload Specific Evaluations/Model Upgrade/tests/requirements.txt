@@ -1,0 +1,2 @@
+# Extra packages for these tests; the CI job already installs pytest, pandas, boto3 and python-dotenv.
+httpx

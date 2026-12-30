@@ -1,0 +1,20 @@
+{
+  "name": "eval-advisor",
+  "displayName": "Eval Advisor",
+  "version": "0.1.0",
+  "description": "Decide WHAT to evaluate for your own GenAI workload: a consultant that looks at your repo and traces, starts you on error analysis, and writes a brief with ordered next steps for the eval-builder.",
+  "author": {
+    "name": "AWS GenAI Evaluations Workshop",
+    "url": "https://github.com/aws-samples/sample-gen-ai-evaluations-workshop"
+  },
+  "homepage": "https://github.com/aws-samples/sample-gen-ai-evaluations-workshop",
+  "repository": "https://github.com/aws-samples/sample-gen-ai-evaluations-workshop",
+  "license": "MIT-0",
+  "keywords": [
+    "evals",
+    "evaluation",
+    "error-analysis",
+    "strategy",
+    "bedrock"
+  ]
+}
