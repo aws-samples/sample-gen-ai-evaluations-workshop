@@ -118,7 +118,7 @@ Teaches you to evaluate AI agents that use tools across multiple steps. Agents i
 |------|---------|
 | `01-Agentic-Metrics.ipynb` | Main notebook: evaluation functions, agent scaffold, tool selection framework |
 | `city_pop.csv` | Ground truth dataset for agent evaluation |
-| `test_cases.json` | Tool selection test cases (query → expected tool mapping) |
+| `dataset.json` | Tool selection test cases (query → expected tool), used in Sections 11 and 12 |
 | `data/raw_traces.json` | Pre-built restaurant booking agent traces (shared with Module 03) |
 | `data/labeled_traces.json` | Same traces with success/failure state labels |
 | `data/synthetic_queries_for_analysis.csv` | Synthetic queries for analysis |

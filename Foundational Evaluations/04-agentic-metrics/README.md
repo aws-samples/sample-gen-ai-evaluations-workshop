@@ -19,6 +19,9 @@ This framework demonstrates multiple evaluation techniques for AI agents across 
 pip install -r ../requirements.txt
 ```
 
+- Amazon Bedrock access to the models in `../model_config.py`. They are US cross-Region inference profiles (`us.` prefix), so use a US Region such as `us-east-1` or `us-west-2`.
+- Amazon Bedrock AgentCore access in the same Region, for the code interpreter tool in Sections 11 to 13. The tool runs your agent's Python code in an AgentCore Code Interpreter sandbox and stops each session when the code finishes.
+
 ### Basic Usage
 
 ```python
@@ -111,8 +114,8 @@ Uses XML tags for programmatic evaluation:
 ```
 ├── 01-Agentic-Metrics.ipynb    # Main evaluation notebook
 ├── city_pop.csv                # Ground truth dataset
-├── dataset.json                # Tool selection test cases
-├── evaluation_results.json     # LLM judge results
+├── dataset.json                # Tool selection test cases (Section 11 writes it, Section 12 reads it)
+├── evaluation_results.json     # Example LLM judge results; Section 12 saves yours to outputs/evaluation_results.json
 └── README.md                   # This file
 ```
 
